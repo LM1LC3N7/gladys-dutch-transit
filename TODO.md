@@ -101,7 +101,9 @@
   internal loop ask the timetables of several stops side by side; each refusal
   doubled the pause of Transitous, up to 6 hours for ten stops. A failure counts only
   when its request was sent after the last one counted, never shortens a pause,
-  and a good answer lifts a pause only when its request was sent after it.
+  and a good answer lifts a pause only when its request was sent after it. Sent
+  before, it leaves the pause and puts the count back to one (review r5): a stop
+  always refused before the others are served paused them for hours.
 - **Memory**: the feed weighs 1.25 MB raw at night, 4.5 MB in the
   afternoon. The bytes stay in their chunks; objects are only made for the trips of
   the watched stops. Measured 2026-12-24 under Node 24: a feed of 7.5 MB raw

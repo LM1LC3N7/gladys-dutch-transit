@@ -956,8 +956,8 @@
   {
     "name": "one failure for the requests sent together: a good answer already on its way lifts the pause",
     "file": "src/api/http.js",
-    "from": "if (!(pauses.get(key)?.order < sentAt)) return;",
-    "to": "if (!pauses.has(key)) return;"
+    "from": "if (pause.order < sentAt) pauses.delete(key);",
+    "to": "if (pause) pauses.delete(key);"
   },
   {
     "name": "one failure for the requests sent together: a restored pause never lifted",
@@ -970,5 +970,17 @@
     "file": "src/api/http.js",
     "from": "failures, order: 0 });",
     "to": "failures, order: Infinity });"
+  },
+  {
+    "name": "a good answer already on its way does not reset the count of failures",
+    "file": "src/api/http.js",
+    "from": "else if (pause.failures > 1) pause.failures = 1;",
+    "to": "else if (pause.failures > 1) return;"
+  },
+  {
+    "name": "a good answer already on its way forgets the pause",
+    "file": "src/api/http.js",
+    "from": "else if (pause.failures > 1) pause.failures = 1;",
+    "to": "else if (pause.failures > 1) pauses.delete(key);"
   }
 ]
