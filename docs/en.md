@@ -1,61 +1,145 @@
-# Demo Devices Template
+# Dutch Transit
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+The **next bus, tram, metro and ferry departures** in real time near your home
+in the Netherlands, in Gladys. Trains are not covered.
 
-## What you get
+Unofficial integration: it represents no transport operator, and is neither
+affiliated with nor endorsed by any of them. It carries no logo, and its names
+use no operator brand (devices start with **NL –**).
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+It was tested against the live open data, never in a real home: tell us on the
+Gladys forum how it behaves for you.
 
-## Configuration
+## Get started in 3 steps
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+No technical knowledge is needed, and no account: there is **nothing to
+create, no key**.
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+1. **Check the address of your house in Gladys**: _Settings → Houses_. The
+   house must have a position on the map. The integration uses it to find the
+   stops near you.
+2. **Install the integration** from the integration catalog, and accept the
+   access to the house location. Open its configuration page and press
+   **Save**, without filling anything in.
+3. Open the **Discover** tab of the integration. The 3 stops closest to your
+   home (within 600 m) are offered there, with their name and the direction of
+   their routes, e.g. "NL – Amsterdam, Dam (4 → Station RAI, 24 → VUmc)".
+   Press **Add** on each one you want.
 
-## Actions
+That's it. You now get the **next departures** at each stop.
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+The message at the top of the configuration page tells you what to do next.
+For example: "Ready: 3 stops to add. Open the “Discover” tab…".
+
+You can rename the devices freely in Gladys.
+
+### Showing the departures on the dashboard
+
+1. Open the dashboard, then press **Edit**.
+2. Add a widget and choose **Dutch departures**.
+3. Choose the stop, then save.
+
+Departures tracked in real time are green. Scheduled times carry a **~** and
+are grey: "~12 min" means "scheduled in 12 minutes".
+
+## Where the departures come from
+
+- **Real time**: the open national feed (`gtfs.ovapi.nl`, no key). One file
+  covers the whole country; it is read every 2 minutes by default for all your
+  stops at once. Its publisher asks for no more than one read a minute, which
+  is also the shortest interval you can set. The minutes on screen are counted
+  down every minute.
+- **Timetable**: the feed only names the trips that differ from the timetable:
+  late, early, cancelled, or not calling at your stop. The timetable of your
+  stops comes from Transitous, a free community service, asked every half
+  hour. The delays and cancellations of the feed are applied to it.
+- **The "~"**: a departure the feed does not name. The vehicle is on time, has
+  not left its terminus yet, or is not tracked: all three look the same.
+
+When a server is overloaded (HTTP 429, 5xx), no longer publishes the feed
+(HTTP 404, 410) or does not answer, the integration leaves it alone for a
+minute, then 2, 4… up to 6 hours, or longer if the server asks for it
+(`Retry-After`, capped at 6 hours). This pause survives a restart of the
+integration. One failed read changes nothing on the devices. After 3 failed
+reads in a row (or 5 minutes), they show 999, an empty route and "No data
+right now" in the summary, and the status line of the integration says why,
+until the next good read. A feed dated more than 10 minutes ago is treated the
+same way. When only the timetable cannot be read, the last one is used for up
+to 6 hours.
+
+## Watching other stops (work, school…)
+
+For a stop far from home:
+
+1. At the bottom of the configuration page, press **Find a stop**. Type the
+   town then the stop, e.g. "Amsterdam, Dam".
+2. The answer lists the stops with their number and the direction of their
+   routes, e.g. `30005050 — Amsterdam, Dam (4 → Station RAI, 24 → VUmc)`.
+3. Copy the number (`30005050`) in **Stops**, save, then add the stop in the
+   **Discover** tab.
+
+The code is the national number of the stop, 8 digits (written
+`NL:Q:30005050` in the open data). Each side of the street and each platform
+has its own number: pick the one you board at.
+
+### Going further
+
+The **Stops** field accepts several codes separated by commas, a route filter
+after `@` and a name after `:`.
+
+| Entry                      | Meaning                               |
+| -------------------------- | ------------------------------------- |
+| `30005050`                 | every route calling at this stop      |
+| `30005050@24`              | route 24 only                         |
+| `30005050@4\|24`           | routes 4 and 24                       |
+| `30005050@24:Tram to work` | route 24, displayed as "Tram to work" |
+
+Routes are named by their number, as signed: `4`, `24`, `300`.
+
+A filter looks among the next 100 departures of the stop. At a very busy stop,
+a route that runs rarely may therefore show up only an hour or two ahead.
+
+## What each device holds
+
+- **Next departure**, **Departure 2**…: the minutes to wait. 999 means no
+  departure is coming, or no data right now.
+- **Next departure route**…: the route ("4", "24").
+- **Next departures**: a summary, e.g. `24 3 min · 24 11 min · 4 ~14 min`.
+
+Cancelled trips and trips that skip your stop are left out.
 
 ## Scenes
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
-
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
-
-## Dashboard
-
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+- Trigger **Departure approaching**: a departure gets under 1, 2, 3, 5, 10 or
+  15 minutes. Example: "when the 24 is 5 minutes away, turn the hall light
+  on".
+- Action **Read the next departures**: e.g. a message every morning "Your 24
+  leaves in {{minutes}} minutes".
 
 ## Troubleshooting
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+| Message or symptom                                        | What to do                                                                                                                               |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| "set the address of your house"                           | _Settings → Houses_: place the house on the map, then save the configuration of the integration again.                                   |
+| "Gladys did not share the location of your house"         | Reinstall the integration and accept the location access, or type stop codes.                                                            |
+| Nothing in the Discover tab                               | Read the message of the configuration page. No stop within 600 m of the house? Use **Find a stop**.                                      |
+| "Stop … is not in the national stop list"                 | Check the number with **Find a stop**. A brand new stop comes with the next version of the integration.                                  |
+| "gtfs.ovapi.nl did not answer well lately: next try in …" | Nothing to do: the integration tries again by itself at that time. Seen for about a minute when the integration has just been restarted. |
+| "The timetable (Transitous) does not answer right now"    | Nothing to do: the integration tries again by itself.                                                                                    |
+| A stop stays at 999                                       | No departure coming (at night), or a route filter matching no route of the stop.                                                         |
+| Every departure carries a "~"                             | Nothing is late, or the vehicles are not tracked yet.                                                                                    |
+
+## Privacy, data and licences
+
+- The position of your house is only compared with the stop list shipped with
+  the integration: it is sent nowhere. The stops you watch, and those found
+  near your home, are asked to Transitous (their number, or their position):
+  that service can therefore tell the area.
+- Stop list and real time: **Stichting OpenGeo (OVapi)**, public domain
+  dedication [CC0 1.0](https://gtfs.openov.nl/LICENSE.TXT). The data comes "as
+  is", without any guarantee.
+- Timetable: [Transitous](https://transitous.org/sources/), from the same open
+  data and OpenStreetMap.
+- The names and logos of the transport operators are or may be trademarks of
+  their owners. This integration is unofficial and uses no logo.
+- Integration code: Apache 2.0 licence.

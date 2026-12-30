@@ -1,67 +1,151 @@
-# Template de démonstration
+# Dutch Transit
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Les **prochains passages de bus, de tramways, de métros et de ferries** en
+temps réel près de chez vous aux Pays-Bas, dans Gladys. Les trains ne sont pas
+couverts.
 
-## Ce que vous obtenez
+Intégration non officielle : elle ne représente aucun transporteur, et n’est ni
+affiliée ni approuvée par aucun d’eux. Elle ne porte aucun logo, et ses noms
+n’utilisent aucune marque (les appareils commencent par **NL –**).
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+Elle a été testée sur les données ouvertes réelles, jamais dans une vraie
+maison : dites-nous sur le forum Gladys comment elle se comporte chez vous.
 
-## Configuration
+## Démarrer en 3 étapes
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+Aucune connaissance technique n’est nécessaire, ni aucun compte : il n’y a
+**rien à créer, aucune clé**.
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+1. **Vérifiez l’adresse de votre maison dans Gladys** : _Paramètres →
+   Maisons_. La maison doit avoir une position sur la carte. L’intégration
+   s’en sert pour trouver les arrêts près de chez vous.
+2. **Installez l’intégration** depuis le catalogue des intégrations, et
+   acceptez l’accès à la position de la maison. Ouvrez sa page de configuration
+   et cliquez sur **Enregistrer**, sans rien remplir.
+3. Ouvrez l’onglet **Découverte** de l’intégration. Les 3 arrêts les plus
+   proches de chez vous (à moins de 600 m) y sont proposés, avec leur nom et la
+   direction de leurs lignes, ex. « NL – Amsterdam, Dam (4 → Station RAI, 24 →
+   VUmc) ». Cliquez sur **Ajouter** sur chacun de ceux que vous voulez.
 
-## Actions
+C’est tout. Vous avez maintenant les **prochains passages** à chaque arrêt.
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+Le message en haut de la page de configuration indique quoi faire ensuite.
+Par exemple : « Prêt : 3 arrêts à ajouter. Ouvrez l’onglet « Découverte »… ».
+
+Vous pouvez renommer les appareils librement dans Gladys.
+
+### Afficher les passages sur le tableau de bord
+
+1. Ouvrez le tableau de bord, puis cliquez sur **Modifier**.
+2. Ajoutez un widget et choisissez **Passages aux Pays-Bas**.
+3. Choisissez l’arrêt, puis enregistrez.
+
+Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
+**~** et sont en gris : « ~12 min » veut dire « prévu dans 12 minutes ».
+
+## D’où viennent les passages
+
+- **Temps réel** : le flux national ouvert (`gtfs.ovapi.nl`, sans clé). Un seul
+  fichier couvre tout le pays ; il est lu toutes les 2 minutes par défaut pour
+  tous vos arrêts à la fois. Son éditeur demande de ne pas le lire plus d’une
+  fois par minute : c’est aussi l’intervalle le plus court possible. Les
+  minutes affichées, elles, avancent chaque minute.
+- **Horaires** : le flux ne nomme que les courses qui s’écartent de l’horaire :
+  en retard, en avance, supprimées, ou qui ne desservent pas votre arrêt. Les
+  horaires de vos arrêts viennent de Transitous, un service communautaire
+  gratuit, interrogé toutes les demi-heures. Les retards et les suppressions du
+  flux leur sont appliqués.
+- **Le « ~ »** : un passage que le flux ne nomme pas. Le véhicule est à l’heure,
+  n’est pas encore parti de son terminus, ou n’est pas suivi : rien ne permet
+  de distinguer les trois.
+
+Quand un serveur est surchargé (HTTP 429, 5xx), ne publie plus le flux (HTTP
+404, 410) ou ne répond pas, l’intégration le laisse tranquille une minute, puis
+2, 4… jusqu’à 6 heures, ou plus longtemps s’il le demande (`Retry-After`,
+plafonné à 6 heures). Cette pause survit à un redémarrage de l’intégration. Une
+lecture en échec ne change rien sur les appareils. Après 3 lectures en échec
+d’affilée (ou 5 minutes), ils affichent 999, une ligne vide et « Pas de données
+pour l’instant » dans le résumé, et l’état de l’intégration dit pourquoi,
+jusqu’à la prochaine bonne lecture. Un flux daté de plus de 10 minutes est
+traité de la même façon. Quand seuls les horaires ne peuvent pas être lus, les
+derniers servent encore pendant 6 heures au plus.
+
+## Surveiller d’autres arrêts (travail, école…)
+
+Pour un arrêt loin de chez vous :
+
+1. En bas de la page de configuration, cliquez sur **Chercher un arrêt**. Tapez
+   la commune puis l’arrêt, ex. « Amsterdam, Dam ».
+2. La réponse liste les arrêts avec leur numéro et la direction de leurs
+   lignes, ex. `30005050 — Amsterdam, Dam (4 → Station RAI, 24 → VUmc)`.
+3. Copiez le numéro (`30005050`) dans **Arrêts**, enregistrez, puis ajoutez
+   l’arrêt dans l’onglet **Découverte**.
+
+Le code est le numéro national de l’arrêt, à 8 chiffres (écrit
+`NL:Q:30005050` dans les données ouvertes). Chaque côté de la rue et chaque
+quai a son propre numéro : choisissez celui où vous montez.
+
+### Aller plus loin
+
+Le champ **Arrêts** accepte plusieurs codes séparés par des virgules, un filtre
+de lignes après `@` et un nom après `:`.
+
+| Saisie                       | Signification                            |
+| ---------------------------- | ---------------------------------------- |
+| `30005050`                   | toutes les lignes passant à cet arrêt    |
+| `30005050@24`                | la ligne 24 seulement                    |
+| `30005050@4\|24`             | les lignes 4 et 24                       |
+| `30005050@24:Tram du boulot` | la ligne 24, affichée « Tram du boulot » |
+
+Les lignes sont nommées par leur numéro, comme sur les panneaux : `4`, `24`,
+`300`.
+
+Un filtre cherche parmi les 100 prochains passages de l’arrêt. À un arrêt très
+fréquenté, une ligne rare peut donc n’apparaître qu’une heure ou deux avant son
+passage.
+
+## Ce que contient chaque appareil
+
+- **Prochain passage**, **Passage 2**… : les minutes d’attente. 999 veut dire
+  qu’aucun passage n’arrive, ou pas de données pour l’instant.
+- **Ligne du prochain passage**… : la ligne (« 4 », « 24 »).
+- **Prochains passages** : un résumé, ex. `24 3 min · 24 11 min · 4 ~14 min`.
+
+Les courses supprimées et celles qui ne desservent pas votre arrêt sont
+écartées.
 
 ## Scènes
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
-
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
-
-## Tableau de bord
-
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+- Déclencheur **Passage imminent** : un passage descend sous 1, 2, 3, 5, 10 ou
+  15 minutes. Exemple : « quand le 24 est à 5 minutes, allumer l’entrée ».
+- Action **Lire les prochains passages** : ex. un message chaque matin « Votre
+  24 passe dans {{minutes}} minutes ».
 
 ## Dépannage
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+| Message ou symptôme                                                        | Que faire                                                                                                                                   |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| « indiquez l’adresse de votre maison »                                     | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez de nouveau la configuration de l’intégration.                      |
+| « Gladys n’a pas partagé la position de votre maison »                     | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des codes d’arrêt.                                                   |
+| Rien dans l’onglet Découverte                                              | Lisez le message de la page de configuration. Aucun arrêt à moins de 600 m de la maison ? Utilisez **Chercher un arrêt**.                   |
+| « L’arrêt … n’est pas dans la liste nationale des arrêts »                 | Vérifiez le numéro avec **Chercher un arrêt**. Un tout nouvel arrêt arrive avec la version suivante de l’intégration.                       |
+| « gtfs.ovapi.nl a mal répondu ces derniers temps : prochain essai dans … » | Rien à faire : l’intégration réessaie seule à ce moment-là. Se voit pendant une minute environ quand l’intégration vient d’être redémarrée. |
+| « Les horaires (Transitous) ne répondent pas pour l’instant »              | Rien à faire : l’intégration réessaie seule.                                                                                                |
+| Un arrêt reste à 999                                                       | Aucun passage à venir (la nuit), ou un filtre de lignes qui ne correspond à aucune ligne de l’arrêt.                                        |
+| Tous les passages portent un « ~ »                                         | Rien n’est en retard, ou les véhicules ne sont pas encore suivis.                                                                           |
+
+## Vie privée, données et licences
+
+- La position de votre maison est seulement comparée à la liste d’arrêts livrée
+  avec l’intégration : elle n’est envoyée nulle part. Les arrêts que vous
+  surveillez, et ceux trouvés près de chez vous, sont demandés à Transitous
+  (leur numéro ou leur position) : ce service peut donc en déduire le quartier.
+- Liste des arrêts et temps réel : **Stichting OpenGeo (OVapi)**, versés dans le
+  domaine public sous [CC0 1.0](https://gtfs.openov.nl/LICENSE.TXT). Les données
+  sont fournies « telles quelles », sans garantie.
+- Horaires : [Transitous](https://transitous.org/sources/), à partir des mêmes
+  données ouvertes et d’OpenStreetMap.
+- Les noms et les logos des transporteurs sont ou peuvent être des marques de
+  leurs propriétaires. Cette intégration est non officielle et n’utilise aucun
+  logo.
+- Code de l’intégration : licence Apache 2.0.
