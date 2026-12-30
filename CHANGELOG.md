@@ -27,6 +27,8 @@ the notes of the version's GitHub Release.
 - A failed, empty or stale real-time feed is reported as such, never as "no
   departure". A stop whose timetable was read in part says "list incomplete",
   and so does one with a part that changed number and was not found again.
+- A pause per source after a 429, a 5xx or no answer, saved in `/data`; the
+  requests sent together that fail together count as one failure.
 - The status line says so when the real-time feed names hardly any of the last
   departures of the stops.
 

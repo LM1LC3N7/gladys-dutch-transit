@@ -97,6 +97,11 @@
   answers HTTP 429 to a second read within the minute (seen): a container
   restarted within a minute pauses about 60 s, then recovers. With 60 s
   configured, the jitter of the ticks may turn a read into one every 120 s.
+- **One failure for the requests sent together**: a dashboard, the core and the
+  internal loop ask the timetables of several stops side by side; each refusal
+  doubled the pause of Transitous, up to 6 hours for ten stops. A failure counts only
+  when its request was sent after the last one counted, never shortens a pause,
+  and a good answer lifts a pause only when its request was sent after it.
 - **Memory**: the feed weighs 1.25 MB raw at night, 4.5 MB in the
   afternoon. The bytes stay in their chunks; objects are only made for the trips of
   the watched stops. Measured 2026-12-24 under Node 24: a feed of 7.5 MB raw

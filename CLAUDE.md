@@ -100,7 +100,9 @@ cards.
   and `stops.txt` are ever read, by `update-stops`.
 - **Politeness** (`src/api/http.js`): a 429, a 5xx or no answer pauses that
   source for 1 minute doubling to 6 hours, never shorter than `Retry-After`
-  (capped at 6 h); pauses run on the monotonic clock and are saved in
+  (capped at 6 h). Requests in flight together that fail together are one
+  failure, and only a request sent after a pause lifts it (`order`, `sentAt`);
+  pauses run on the monotonic clock and are saved in
   `/data/pauses.json` dated on the wall clock.
 
 ## Conventions

@@ -32,8 +32,11 @@ import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
 import { getTripUpdates, RealtimeApiError, resetRealtime } from '../src/api/realtime.js';
 import { normalizeConfig } from '../src/config.js';
 import { NETWORK } from '../src/network.js';
+import { TRANSITOUS_API_URL } from '../src/api/transitous.js';
 
 const TRIPS = NETWORK.realtime.tripUpdatesUrl;
+/** Every stop asks Transitous under this one address. */
+const TIMETABLES = `${TRANSITOUS_API_URL}/v5/stoptimes`;
 /** Another path of the same server. */
 const OTHER = NETWORK.gtfs.url;
 
@@ -254,6 +257,36 @@ test('a pause survives a restart, dated on the wall clock', async (t) => {
   assert.doesNotMatch(JSON.stringify(saved), /\?/);
 });
 
+test('after a restart, a failure still doubles the pause, a good answer lifts it and its count', async (t) => {
+  await dataDir(t);
+  let down = true;
+  stubFetch({ '/v5/stoptimes': () => (down ? { status: 503, body: '' } : 'ok') });
+  for (const [again, minutes] of [
+    [true, 2],
+    [false, 1],
+  ]) {
+    await loadPauses();
+    down = true;
+    await request(TIMETABLES);
+    await stopPauses();
+    await resetPauseStore();
+    await loadPauses();
+    assert.equal(pausedFor(TIMETABLES), PAUSE_MIN_MS);
+    clock.advance(PAUSE_MIN_MS);
+    down = again;
+    await request(TIMETABLES);
+    if (!again) {
+      assert.equal(pausedFor(TIMETABLES), 0);
+      down = true;
+      await request(TIMETABLES);
+    }
+    assert.equal(pausedFor(TIMETABLES), minutes * PAUSE_MIN_MS);
+    await stopPauses();
+    await resetPauseStore();
+    clock.advance(minutes * PAUSE_MIN_MS);
+  }
+});
+
 test('a saved pause past its longest end, or malformed, is dropped', async (t) => {
   const dir = await dataDir(t);
   const key = new URL(TRIPS).origin + new URL(TRIPS).pathname;
@@ -371,4 +404,92 @@ test('an oversized body is not a failure of the source: no pause', async () => {
   stubFetch({ '/nl/tripUpdates.pb': new Uint8Array(32) });
   await assert.rejects(readBody(await request(TRIPS), 8), ResponseTooLargeError);
   assert.equal(pausedFor(TRIPS), 0);
+});
+
+// --- Requests in flight together ------------------------------------------------
+
+/** A `fetch` that answers when told: `waiting[i](answer)`, an Error rejects. */
+function heldFetch() {
+  const waiting = [];
+  globalThis.fetch = () =>
+    new Promise((resolve, reject) => {
+      waiting.push((answer) => (answer instanceof Error ? reject(answer) : resolve(answer)));
+    });
+  return waiting;
+}
+
+const refused = (status, retryAfter) => () =>
+  new Response('', { status, headers: retryAfter ? { 'Retry-After': retryAfter } : {} });
+const cutBody = () =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2]));
+        controller.error(new Error('reset'));
+      },
+    }),
+  );
+/** Send `count` requests at once, answer them one after the other, read the bodies. */
+async function salvo(url, count, answer) {
+  const waiting = heldFetch();
+  const reads = Promise.allSettled(
+    Array.from({ length: count }, () => request(url).then(readBody)),
+  );
+  for (const settle of waiting) {
+    settle(answer());
+    // Each answer is dealt with before the next one comes.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await reads;
+  return waiting.length;
+}
+
+test('requests in flight together that fail together are one failure, and the pause still grows', async () => {
+  const failures = {
+    'a 503': refused(503),
+    'a 429': refused(429),
+    'no answer': () => new TypeError('fetch failed'),
+    'a body cut': cutBody,
+  };
+  for (const [what, answer] of Object.entries(failures)) {
+    clearPauses();
+    for (const count of [1, 5, 10]) {
+      clearPauses();
+      // A source really down: every round of requests doubles the pause, once.
+      for (const minutes of [1, 2, 4, 8]) {
+        assert.equal(await salvo(TIMETABLES, count, answer), count);
+        assert.equal(pausedFor(TIMETABLES), minutes * 60_000, `${what}, ${count} at once`);
+        clock.advance(pausedFor(TIMETABLES));
+      }
+    }
+  }
+});
+
+test('a pause asked for is neither lifted nor shortened by the requests already on their way', async () => {
+  for (const late of [
+    () => new Response('ok'),
+    refused(503),
+    refused(429, '10'),
+    () => new TypeError('fetch failed'),
+    cutBody,
+  ]) {
+    clearPauses();
+    const waiting = heldFetch();
+    const first = request(TIMETABLES);
+    const second = Promise.allSettled([request(TIMETABLES).then(readBody)]);
+    waiting[0](refused(429, '3600')());
+    await first;
+    clock.advance(1_000);
+    waiting[1](late());
+    await second;
+    assert.equal(pausedFor(TIMETABLES), 3_599_000);
+    // An answer to a request sent after the pause lifts it.
+    clock.advance(3_599_000);
+    const third = request(TIMETABLES).then(readBody);
+    waiting[2](new Response('ok'));
+    await third;
+    assert.equal(pausedFor(TIMETABLES), 0);
+    await assert.rejects(Promise.all([request(TIMETABLES), waiting[3](new Error('down'))]));
+    assert.equal(pausedFor(TIMETABLES), PAUSE_MIN_MS, 'counted again from one');
+  }
 });
