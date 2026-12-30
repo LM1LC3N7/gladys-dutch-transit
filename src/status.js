@@ -14,6 +14,7 @@
 
 import { buildBlueprints, buildDiscoveredDevices } from './devices/index.js';
 import { outageOf } from './devices/outage.js';
+import { trackingLost } from './devices/tracking.js';
 import { getSuggestions } from './devices/suggestions.js';
 import { NETWORK } from './network.js';
 
@@ -40,6 +41,11 @@ const NOTHING_YET = {
     en: 'Nothing to watch yet: type a stop code below, or turn the suggestions near your house back on.',
     fr: 'Rien à surveiller : tapez un code d’arrêt ci-dessous, ou réactivez les suggestions près de chez vous.',
   },
+};
+
+const UNTRACKED = {
+  en: `Connected, but the real-time feed (${NETWORK.source}) names hardly any of the last departures of your stops: only scheduled times (~) are shown, without delays nor cancellations. Either these lines are not tracked, or the timetable and the feed no longer match: if it lasts, look for an update of the integration.`,
+  fr: `Connecté, mais le flux temps réel (${NETWORK.source}) ne nomme presque aucun des derniers passages de vos arrêts : seuls les horaires prévus (~) sont affichés, sans retards ni suppressions. Soit ces lignes ne sont pas suivies, soit les horaires et le flux ne correspondent plus : si cela dure, cherchez une mise à jour de l’intégration.`,
 };
 
 /**
@@ -80,6 +86,10 @@ export function describeStatus(gladys, config) {
         fr: `${why.fr} ${all ? 'Tous les appareils affichent' : `${outage.keys.length} appareil(s) affiche(nt)`} 999 jusqu’à la prochaine bonne lecture.${all ? '' : credit.fr}`,
       },
     };
+  }
+
+  if (trackingLost()) {
+    return { connected: true, message: UNTRACKED };
   }
 
   if (waiting.length > 0) {

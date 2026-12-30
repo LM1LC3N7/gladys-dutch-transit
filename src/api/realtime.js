@@ -37,7 +37,14 @@ import { stopPlatformId } from '../config.js';
 import { readFloorMs } from '../devices/pollSchedule.js';
 import { NETWORK } from '../network.js';
 import { normalizeRoute, stopByCode } from './stops.js';
-import { scheduledTripIds, scheduleOf } from './transitous.js';
+import {
+  passageKey,
+  scheduledTripIds,
+  scheduleOf,
+  TransitousError,
+  UNCERTAIN_MESSAGE,
+} from './transitous.js';
+import { recordTracking } from '../devices/tracking.js';
 
 const logger = createLogger({ name: 'realtime' });
 
@@ -258,7 +265,11 @@ function refresh(mono) {
       if (read) {
         const entry = { ...read, mono, decoded: null };
         // A corrupt feed fails here, before it takes the place of a good one.
-        decoded(entry);
+        // The country is never without a trip (4,700 in the dead of night): a
+        // header alone is no state of the traffic either.
+        if (decoded(entry).entities === 0) {
+          throw new GtfsRealtimeDecodeError('feed without any trip');
+        }
         cache = entry;
       } else {
         cache.mono = mono;
@@ -311,10 +322,13 @@ export async function getTripUpdates(config, { mono = performance.now() } = {}) 
 
 /** How far a stop time may be from the timetable and still be that passage. */
 const SAME_PASSAGE_SECONDS = 120;
-/** A passage is within this of the start of its run (the longest: 20 h). */
-const RUN_SECONDS = 20 * 3600;
-/** A run leaving earlier than its own start time: never by more than this. */
-const EARLY_SECONDS = 3600;
+/** A departure this old is one the feed must know, up to this long after. */
+const PASSED_AFTER_SECONDS = 60;
+const PASSED_BEFORE_SECONDS = 10 * 60;
+/** Without a service day: the same trip of another day is 24 h away. */
+const HALF_DAY_SECONDS = 12 * 3600;
+/** A timetable ending sooner than this cannot say "no departure". */
+const COVERED_SECONDS = 30 * 60;
 
 // Built once, never per call: every formatter holds native memory.
 const amsterdamHour = new Intl.DateTimeFormat('en-GB', {
@@ -328,16 +342,15 @@ const amsterdamHour = new Intl.DateTimeFormat('en-GB', {
  * twelve hours", so that a night when the clocks change is no exception, and
  * goes past 24:00:00 for the runs after midnight.
  * @param {{ startDate?: string, startTime?: string }} run
- * @returns {number | null} null without a readable date
+ * @returns {number | null} null without a readable date and time
  */
 export function runStart({ startDate, startTime }) {
   const date = /^(\d{4})(\d{2})(\d{2})$/.exec(startDate ?? '');
-  if (!date) return null;
+  const time = /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(startTime ?? '');
+  if (!date || !time) return null;
   const noonUtc = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3]), 12);
   const hour = Number(amsterdamHour.format(noonUtc));
   const dayStart = noonUtc / 1000 - hour * 3600;
-  const time = /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(startTime ?? '');
-  if (!time) return dayStart;
   return dayStart + Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]);
 }
 
@@ -345,22 +358,41 @@ const isCancelled = (run) => run.scheduleRelationship === TRIP_SCHEDULE_RELATION
 const isSkipped = (update) => update.scheduleRelationship === STOP_SCHEDULE_RELATIONSHIP.SKIPPED;
 const isNoData = (update) => update.scheduleRelationship === STOP_SCHEDULE_RELATIONSHIP.NO_DATA;
 
-/**
- * The run of the feed a scheduled departure belongs to: the feed keeps the
- * cancelled runs of past days for a while, under the same trip id.
- */
-function runOf(runs, scheduled) {
-  const same = (runs ?? []).filter((run) => {
-    const start = runStart(run);
-    if (start === null) return true;
-    return scheduled >= start - EARLY_SECONDS && scheduled <= start + RUN_SECONDS;
-  });
-  return same.find((run) => !isCancelled(run)) ?? same[0];
-}
-
 /** The time and the delay of an update, the departure first. */
 function eventOf(update) {
   return update.departure?.time ? update.departure : update.arrival;
+}
+
+/** The planned time of the first stop a run times (POSIX seconds). */
+function plannedTime(run) {
+  for (const update of run.updates) {
+    const event = eventOf(update);
+    if (event?.time) return event.time - (event.delay ?? 0);
+  }
+  return null;
+}
+
+/**
+ * Whether a run of the feed is the one of a scheduled departure, which has its
+ * trip id: the feed also holds the cancelled runs of the days before, and the
+ * timetable those of the days after.
+ *
+ * Both name the service day of the run, the same way after midnight. Most
+ * cancelled runs carry no start time: the day is all it takes. Should one side
+ * not name it, the start of the run, else its first planned time, must be
+ * within half a day. With nothing to date it, the run is left aside: a doubt
+ * never takes a departure off the board.
+ */
+function isRunOf(run, { serviceDay, scheduled }) {
+  if (run.startDate && serviceDay) return run.startDate === serviceDay;
+  const at = runStart(run) ?? plannedTime(run);
+  return at !== null && Math.abs(at - scheduled) < HALF_DAY_SECONDS;
+}
+
+/** The run of the feed a scheduled departure belongs to: the live one first. */
+function runOf(runs, departure) {
+  const same = (runs ?? []).filter((run) => isRunOf(run, departure));
+  return same.find((run) => !isCancelled(run)) ?? same[0];
 }
 
 /**
@@ -402,8 +434,11 @@ function applyRun(run, { scheduled, cancelled }, stopIds) {
 }
 
 /**
- * @typedef {{ route: string, headsign: string, tripId: string, time: number, minutes: number,
- *   delaySeconds: number | undefined, realtime: boolean }} Departure
+ * @typedef {{ route: string, headsign: string, tripId: string, passage: string, time: number,
+ *   minutes: number, delaySeconds: number | undefined, realtime: boolean }} Departure
+ *   `passage` tells the passages of one trip id apart: another day, a loop
+ * @typedef {{ departures: Departure[], incomplete: boolean }} Board `incomplete`:
+ *   a part of the timetable of the stop could not be read
  */
 
 /**
@@ -425,7 +460,7 @@ export function boardOf(feed, schedule, stop, nowSeconds) {
   const departures = [];
   for (const entry of schedule) {
     if (stop.routes.length > 0 && !stop.routes.includes(normalizeRoute(entry.route))) continue;
-    const run = runOf(feed.trips.get(entry.tripId), entry.scheduled);
+    const run = runOf(feed.trips.get(entry.tripId), entry);
     // The stop_id of the timetable too: the ids may be numbered anew.
     const passage = applyRun(run, entry, [...ids, entry.stopId]);
     if (!passage || passage.time < nowSeconds - DEPARTED_GRACE_SECONDS) continue;
@@ -433,6 +468,7 @@ export function boardOf(feed, schedule, stop, nowSeconds) {
       route: entry.route,
       headsign: entry.headsign,
       tripId: entry.tripId,
+      passage: passageKey(entry),
       time: passage.time,
       minutes: Math.max(0, Math.floor((passage.time - nowSeconds) / 60)),
       delaySeconds: passage.delay,
@@ -472,25 +508,59 @@ function checkAge(timestamp, nowSeconds) {
 }
 
 /**
- * The upcoming departures of one watched stop (see `boardOf`).
+ * Which departures of the last minutes the feed knows: a vehicle that should
+ * have called at the stop is in it, unless its line is not tracked. None of
+ * them known, stop after stop: the timetable and the feed do not agree any
+ * more on the trip ids, and the status line says so (src/devices/tracking.js).
+ */
+function trackPassed(feed, schedule, nowSeconds) {
+  recordTracking(
+    schedule
+      .filter(
+        ({ scheduled, cancelled }) =>
+          !cancelled &&
+          scheduled <= nowSeconds - PASSED_AFTER_SECONDS &&
+          scheduled >= nowSeconds - PASSED_BEFORE_SECONDS,
+      )
+      .map((entry) => ({
+        passage: passageKey(entry),
+        tracked: runOf(feed.trips.get(entry.tripId), entry) !== undefined,
+      })),
+  );
+}
+
+/**
+ * The upcoming departures of one watched stop (see `boardOf`). An empty board
+ * is only an answer when the whole timetable was read and goes on for a while:
+ * otherwise it is an error.
  *
  * @param {ReturnType<import('../config.js').normalizeConfig>} config
  * @param {{ id: string, routes: string[] }} stop
  * @param {{ now?: number, mono?: number }} [options] `now` dates the
  *   countdowns (wall clock), `mono` ages the caches
- * @returns {Promise<Departure[]>}
+ * @returns {Promise<Board>}
  */
-export async function fetchDepartures(
+export async function fetchBoard(
   config,
   stop,
   { now = Date.now(), mono = performance.now() } = {},
 ) {
   // The timetable first: it names the trips to decode.
-  const schedule = await scheduleOf(stop.id, { now, mono });
+  const { departures: schedule, until, incomplete } = await scheduleOf(stop.id, { now, mono });
   const feed = await getTripUpdates(config, { mono });
   const nowSeconds = Math.floor(now / 1000);
   checkAge(feed.timestamp, nowSeconds);
+  trackPassed(feed, schedule, nowSeconds);
   const departures = boardOf(feed, schedule, stop, nowSeconds);
+  if (departures.length === 0 && (incomplete || until < nowSeconds + COVERED_SECONDS)) {
+    throw new TransitousError(`Stop ${stopPlatformId(stop)}: no departure known, not all read`, {
+      userMessage: UNCERTAIN_MESSAGE,
+    });
+  }
   logger.debug(`Stop ${stopPlatformId(stop)}: ${departures.length} departure(s)`);
-  return departures;
+  // The first one leaves after the end of a part of the timetable (a quay with
+  // a busy stop_id and a quiet one): another may come before it.
+  const [first] = departures;
+  const beyond = first !== undefined && first.time - (first.delaySeconds ?? 0) > until;
+  return { departures, incomplete: incomplete || beyond };
 }

@@ -22,6 +22,8 @@ import {
   refreshDeviceNow,
 } from '../src/devices/index.js';
 import { NO_DEPARTURE_MINUTES } from '../src/devices/stop.js';
+import { SCENE_ACTIONS } from '../src/scenes/actions.js';
+import { WIDGETS } from '../src/widgets/index.js';
 import { clearPollSchedule } from '../src/devices/pollSchedule.js';
 
 const STOP_ID = `transit-stop:${DAM}`;
@@ -128,6 +130,27 @@ test('a missing departure is the sentinel, the route filter applied', async () =
     [`${FILTERED_ID}:departure_2_route`]: '',
     [`${FILTERED_ID}:departures`]: '4 ~9 min',
   });
+});
+
+test('a quay read in part says so in its summary, its card and its scenes', async () => {
+  const now = Date.now();
+  const quay = normalizeConfig({ stops: '30005138', language: 'fr' });
+  const id = 'transit-stop:30005138';
+  stubFetch({
+    'stopId=nl-OpenOV_4154667': { status: 400, body: '' },
+    'stopId=nl-OpenOV_4228747': timetable(now, [{ minutes: 9.5, stopId: '4228747' }]),
+    [FEED_PATH]: nationalFeed(now),
+  });
+  const gladys = createFakeGladys();
+  await pollDevice(gladys, { external_id: id }, quay);
+  assert.equal(valuesOf(gladys)[`${id}:departures`], '24 ~9 min (liste incomplète)');
+  const card = await WIDGETS.departures(gladys, { settings: { stop: id }, config: quay });
+  assert.match(JSON.stringify(card), /Liste incomplète/);
+  const read = await SCENE_ACTIONS.get_next_departures(gladys, {
+    fields: { stop: id },
+    config: { ...quay, language: 'en' },
+  });
+  assert.equal(read.summary, '24 ~9 min (list incomplete)');
 });
 
 test('two devices of the same quay cost one timetable and one feed', async () => {

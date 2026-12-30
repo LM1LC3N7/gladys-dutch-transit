@@ -25,7 +25,27 @@
   therefore comes from Transitous (same trip ids; 100 departures, every 30
   min, at most 6 h old), and the feed is applied to it. "~" marks a departure
   the feed does not name. A trip of the feed that the timetable does not hold
-  (an extra run) is not shown.
+  (an extra run) is not shown (documented).
+- **A quay with several `stop_id`s** (7,459 of 40,148; 8 ids at most): each id
+  is asked, one request at a time, within 1 m (0 m loses the stop itself), and
+  the answers are merged without duplicates. To stay light: an id listed by the
+  answer of another is not asked, one that serves nothing twice in a row is
+  asked every 3 h. An id that is gone (404) adds one request by place. A part
+  that fails: "(list incomplete)", and an empty board is then an error. So is
+  one whose timetable ends within 30 min (a filtered line, Transitous down).
+- **A run is its trip id AND its service day**: a trip id comes back every day.
+  Transitous writes the day in its own trip ids, the same as the `start_date` of
+  the feed, after midnight too (checked 2026-12-30: 86 of 86; the start times
+  may differ by a minute). Cancellations carry no `start_time` most of the time: the day is
+  enough, at any hour. Without a day on one side: the start time, else the first
+  planned time, within 12 h. With nothing to date it, a cancellation is ignored:
+  the departure stays, and Transitous marks the cancelled ones too.
+- **A scene event fires once** per passage and threshold: a delay that grows
+  then shrinks does not announce the bus again.
+- **Ids that no longer match**: of the last 20 departures that should have
+  passed (1 to 10 min ago, 10 at least), 10 % or fewer known to the feed shows
+  in the status line. Measured 2026-12-30: 20 of 20 known. Lines never tracked
+  give the same message, which says so.
 - **Live check, 2026-12-30, 15:00 UTC**: first read 1.7 s, 4.9 MB raw, 8,635
   trips, 177 MB resident under Node 24. Against Transitous' own real time at
   five busy stops: same tracked trips, 97 of 100 times within 30 s at the one
@@ -34,7 +54,8 @@
   before, under the trip ids of the day: matching the day of the run keeps them
   off the boards. A stop where people only alight reads "no departure".
 - **Feed failure = error**: the timetable alone is never passed off as the
-  state of the traffic.
+  state of the traffic. A feed without any trip is one too: never seen (4,700 at
+  night).
 - **Transitous** policy: open-source, non-commercial, User-Agent with a
   contact (the repository URL), stay light.
 - **Stop code = national quay number** (8 digits, `stop_ifopt`): the

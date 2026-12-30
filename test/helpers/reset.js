@@ -9,6 +9,7 @@ import { clearPollSchedule } from '../../src/devices/pollSchedule.js';
 import { clearPublishReports } from '../../src/devices/publish.js';
 import { clearReadings } from '../../src/devices/readings.js';
 import { clearStateCache } from '../../src/devices/stateCache.js';
+import { clearTracking, setTrackingListener } from '../../src/devices/tracking.js';
 import { clearSuggestions } from '../../src/devices/suggestions.js';
 import { clearSceneMemory } from '../../src/scenes/triggers.js';
 
@@ -28,4 +29,6 @@ export function resetAll() {
   clearOutages();
   clearSuggestions();
   setOutageListener(null);
+  clearTracking();
+  setTrackingListener(null);
 }

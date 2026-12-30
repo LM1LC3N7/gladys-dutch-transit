@@ -17,6 +17,7 @@ import { resetAll, resetSources } from './helpers/reset.js';
 import { refreshCreatedDevices, stopRefreshLoop } from '../src/devices/refreshLoop.js';
 import { normalizeConfig } from '../src/config.js';
 import { clearPollSchedule } from '../src/devices/pollSchedule.js';
+import { recordTracking } from '../src/devices/tracking.js';
 import { setOutageListener } from '../src/devices/outage.js';
 
 const STOP_ID = `transit-stop:${DAM}`;
@@ -276,6 +277,19 @@ test('a refresh tick finding the previous one still running reads nothing', asyn
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('the status line follows the tracking lost and found', async () => {
+  const gladys = wiredGladys();
+  feeds();
+  createApp({ gladys, logger: silent, pauses: pauses(), timers: manualTimers() });
+  await gladys.handlers.configUpdated(RAW_CONFIG);
+  await until(() => gladys.published.length > 0, 'the first read published');
+  const said = () => gladys.connectionStatuses.at(-1).message.en;
+  recordTracking(Array.from({ length: 10 }, (_, i) => ({ passage: `${i}`, tracked: false })));
+  assert.match(said(), /names hardly any/);
+  recordTracking(Array.from({ length: 10 }, (_, i) => ({ passage: `${i}`, tracked: true })));
+  assert.match(said(), /^Connected\. /);
 });
 
 test('a configuration change shows the new choice without asking the feed again', async () => {

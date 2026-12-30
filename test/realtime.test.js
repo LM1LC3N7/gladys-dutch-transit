@@ -10,7 +10,7 @@ import {
   boardOf,
   DEAD_FEED_SECONDS,
   feedMaxAgeMs,
-  fetchDepartures,
+  fetchBoard,
   getTripUpdates,
   MAX_FEED_BYTES,
   RealtimeApiError,
@@ -28,13 +28,14 @@ import {
   readFloorMs,
 } from '../src/devices/pollSchedule.js';
 import { decodeTripUpdates, GtfsRealtimeDecodeError } from '../src/api/gtfsRealtime.js';
-import { clearTransitousCache, TransitousError } from '../src/api/transitous.js';
+import { clearTransitousCache, TransitousError, UNCERTAIN_MESSAGE } from '../src/api/transitous.js';
 import { clearPauses, pausedFor, PAUSE_MIN_MS, request } from '../src/api/http.js';
 import { NETWORK } from '../src/network.js';
 import { encodeFeed } from './helpers/gtfsRealtimeEncoder.js';
 import {
   DAM,
   DAM_ID,
+  dayOf,
   FEED_PATH,
   nationalFeed,
   TIMETABLE_PATH,
@@ -63,6 +64,7 @@ const RUNS = [
   { trip: 'skips', updates: [{ skipped: true }] },
 ];
 
+const fetchDepartures = async (...args) => (await fetchBoard(...args)).departures;
 const feedCalls = (calls) => calls.filter((call) => call.url.includes(FEED_PATH));
 /** Both sources, the feed overridden at will. */
 function sources(feed = nationalFeed(NOW_MS, RUNS), rows = ROWS) {
@@ -71,14 +73,17 @@ function sources(feed = nationalFeed(NOW_MS, RUNS), rows = ROWS) {
 
 /** The board of made-up rows and runs, without any request. */
 function board(rows, runs, { stop = dam, now = NOW } = {}) {
-  const schedule = rows.map(({ trip, minutes, stopId = DAM_ID, cancelled = false }) => ({
-    tripId: trip,
-    stopId,
-    route: '24',
-    headsign: 'VUmc',
-    scheduled: NOW + minutes * 60,
-    cancelled,
-  }));
+  const schedule = rows.map(
+    ({ trip, minutes, stopId = DAM_ID, cancelled = false, day = dayOf(NOW_MS) }) => ({
+      tripId: trip,
+      serviceDay: day,
+      stopId,
+      route: '24',
+      headsign: 'VUmc',
+      scheduled: NOW + minutes * 60,
+      cancelled,
+    }),
+  );
   const ids = new Set(schedule.map((entry) => entry.tripId));
   return boardOf(decodeTripUpdates(nationalFeed(NOW_MS, runs), ids), schedule, stop, now).map(
     ({ tripId, time, delaySeconds, realtime }) => [
@@ -187,8 +192,53 @@ test('a trip cancelled another day still runs today', () => {
   assert.deepEqual(board(rows, [{ ...today, cancelled: true }]), []);
   // Cancelled then put back the same day: the live run wins.
   assert.equal(board(rows, [{ ...today, cancelled: true }, today]).length, 1);
-  // A run after midnight belongs to the day before: 38:00 is 14:00 today.
-  assert.deepEqual(board(rows, [{ ...old, start: '38:00:00' }]), []);
+});
+
+test('a cancelled run without a start time: dropped at any hour, that day only', () => {
+  const minutes = (day, hour, minute) =>
+    (Date.UTC(2026, 9, day, hour - 2, minute) / 1000 - NOW) / 60;
+  const gone = (date) => [{ trip: 'T', date, cancelled: true }];
+  // 19:50, 20:10, 23:30, then 00:30 and 02:15 of the same service day.
+  for (const at of [
+    minutes(10, 19, 50),
+    minutes(10, 20, 10),
+    minutes(10, 23, 30),
+    minutes(11, 0, 30),
+    minutes(11, 2, 15),
+  ]) {
+    const rows = [
+      { trip: 'T', minutes: at },
+      { trip: 'T', minutes: at + 1440, day: '20261011' },
+    ];
+    assert.deepEqual(
+      board(rows, gone('20261010')).map(([, left]) => left),
+      [at + 1440],
+      `${at}: the run of the day after stays`,
+    );
+    assert.deepEqual(
+      board(rows, gone('20261011')).map(([, left]) => left),
+      [at],
+      `${at}: the run of the night before stays`,
+    );
+  }
+});
+
+test('a service day not named: the run is told by its time, a doubt drops nothing', () => {
+  const at = 10;
+  const rows = [
+    { trip: 'T', minutes: at, day: null },
+    { trip: 'T', minutes: at + 1440, day: null },
+  ];
+  const left = (run) => board(rows, [{ trip: 'T', cancelled: true, ...run }]).map((row) => row[1]);
+  // By its start time, 24:00:00 being the midnight after.
+  assert.deepEqual(left({ date: '20261010', start: '14:00:00' }), [at + 1440]);
+  assert.deepEqual(left({ date: '20261010', start: '38:00:00' }), [at]);
+  // By the planned time of its first stop.
+  assert.deepEqual(left({ date: '20261010', updates: [{ minutes: 5, delay: 60 }] }), [at + 1440]);
+  assert.deepEqual(left({ date: null, updates: [{ minutes: 1445 }] }), [at]);
+  // Nothing to date it.
+  assert.deepEqual(left({ date: '20261010' }), [at, at + 1440]);
+  assert.deepEqual(left({ date: null }), [at, at + 1440]);
 });
 
 test('a departure cancelled in the timetable is dropped, unless the feed runs it', () => {
@@ -218,7 +268,7 @@ test('the start of a run: noon minus twelve hours, past 24 h, clock changes', ()
   assert.equal(start('20261010', '14:00:00'), NOW);
   assert.equal(start('20261009', '38:00:00'), NOW);
   assert.equal(start('20261010', '7:05:09'), NOW - 7 * 3600 + 309);
-  assert.equal(start('20261010'), NOW - 14 * 3600);
+  assert.equal(start('20261010'), null);
   // Winter time comes back on 25 October 2026 at 3:00.
   assert.equal(start('20261025', '14:00:00'), Date.UTC(2026, 9, 25, 13) / 1000);
   assert.equal(start('', '14:00:00'), null);
@@ -370,11 +420,85 @@ test('a web page or an empty body says so, in the status line', async () => {
     sources({ status: 200, body });
     await assert.rejects(fetchDepartures(config, dam, AT), (err) => {
       assert.ok(err instanceof GtfsRealtimeDecodeError);
+      if (body.length === 0) assert.match(err.message, /empty feed/);
       assert.deepEqual(err.userMessage, UNREADABLE_FEED_MESSAGE);
       return true;
     });
   }
   assert.match(UNREADABLE_FEED_MESSAGE.fr, /autre chose qu’un flux temps réel/);
+});
+
+test('a fresh header without any trip is no state of the traffic', async () => {
+  const bare = encodeFeed({ timestamp: NOW, entities: [] });
+  sources(bare);
+  await assert.rejects(fetchDepartures(config, dam, AT), (err) => {
+    assert.deepEqual(err.userMessage, UNREADABLE_FEED_MESSAGE);
+    return true;
+  });
+  // After a good read, that one stands in for a few minutes.
+  resetRealtime();
+  let served = nationalFeed(NOW_MS, RUNS);
+  stubFetch({ [FEED_PATH]: () => served, [TIMETABLE_PATH]: timetable(NOW_MS, ROWS) });
+  await fetchDepartures(config, dam, AT);
+  served = bare;
+  const next = await fetchDepartures(config, dam, { now: NOW_MS, mono: 120_000 });
+  assert.equal(next.filter((departure) => departure.realtime).length, 2);
+});
+
+test('a filtered line at the end of a kept timetable is unknown, not absent', async () => {
+  // 100 departures of the 24 in 240 minutes, none of the 4.
+  const rows = Array.from({ length: 100 }, (_, i) => ({ trip: `t${i}`, minutes: 2.4 * (i + 1) }));
+  let down = false;
+  stubFetch({
+    [FEED_PATH]: (url) => url && nationalFeed(NOW_MS, RUNS, NOW + 205 * 60),
+    [TIMETABLE_PATH]: () => (down ? { status: 400, body: '' } : timetable(NOW_MS, rows)),
+  });
+  const at = (minutes) => ({ now: NOW_MS + minutes * 60_000, mono: minutes * 60_000 });
+  assert.deepEqual(await fetchDepartures(config, damOnly4, at(195)), []);
+  down = true;
+  assert.deepEqual(await fetchDepartures(config, damOnly4, at(209)), []);
+  await assert.rejects(fetchDepartures(config, damOnly4, at(211)), (err) => {
+    assert.deepEqual(err.userMessage, UNCERTAIN_MESSAGE);
+    return true;
+  });
+  // The other lines are known up to there.
+  assert.ok((await fetchDepartures(config, dam, at(209))).length > 5);
+});
+
+test('a quay read in part: its list is incomplete, and never "no departure"', async () => {
+  const quay = { id: '30005138', routes: [] };
+  const only4 = { ...quay, routes: ['4'] };
+  const second = [{ trip: 'soon', minutes: 2, stopId: '4228747' }];
+  const serve = (first) =>
+    stubFetch({
+      [FEED_PATH]: nationalFeed(NOW_MS, RUNS),
+      'stopId=nl-OpenOV_4154667': first,
+      'stopId=nl-OpenOV_4228747': timetable(NOW_MS, second),
+    });
+  serve({ status: 400, body: '' });
+  const board = await fetchBoard(config, quay, AT);
+  assert.equal(board.departures.length, 1);
+  assert.equal(board.incomplete, true);
+  await assert.rejects(fetchBoard(config, only4, AT), /not all read/);
+
+  clearTransitousCache();
+  serve(timetable(NOW_MS, []));
+  assert.equal((await fetchBoard(config, quay, AT)).incomplete, false);
+  assert.deepEqual(await fetchBoard(config, only4, AT), { departures: [], incomplete: false });
+});
+
+test('a first departure past the end of a busy stop_id: another may come before', async () => {
+  const quay = (route) => ({ id: '30005138', routes: [route] });
+  const busy = Array.from({ length: 100 }, (_, i) => ({ minutes: i + 1, stopId: '4154667' }));
+  stubFetch({
+    [FEED_PATH]: nationalFeed(NOW_MS, RUNS),
+    'stopId=nl-OpenOV_4154667': timetable(NOW_MS, busy),
+    'stopId=nl-OpenOV_4228747': timetable(NOW_MS, [
+      { trip: 'x', minutes: 300, route: '9', stopId: '4228747' },
+    ]),
+  });
+  assert.equal((await fetchBoard(config, quay('9'), AT)).incomplete, true);
+  assert.equal((await fetchBoard(config, quay('24'), AT)).incomplete, false);
 });
 
 test('a feed cut short: the last good read stands in for 5 minutes, not longer', async () => {
@@ -426,7 +550,7 @@ test('a feed stopped for over 10 min, or without a date, fails with a message', 
   sources(nationalFeed(NOW_MS, RUNS, NOW - DEAD_FEED_SECONDS));
   assert.equal((await fetchDepartures(config, dam, AT)).length, 3);
   resetRealtime();
-  sources(encodeFeed({ entities: [] }));
+  sources(encodeFeed({ entities: [{ tripUpdate: { trip: { tripId: 'x' } } }] }));
   await assert.rejects(
     fetchDepartures(config, dam, AT),
     (err) => err instanceof RealtimeApiError && /aucun passage/.test(err.userMessage.fr),

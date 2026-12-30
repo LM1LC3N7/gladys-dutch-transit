@@ -23,8 +23,13 @@ export const DAM_ID = '3979806';
 
 const PREFIX = NETWORK.transitousPrefix;
 
+const amsterdamDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' });
+/** The service day of the made-up runs: the day it is in Amsterdam at `now` (ms). */
+export const dayOf = (now) => amsterdamDay.format(now).replaceAll('-', '');
+
 /**
- * /v5/stoptimes for one quay: departures scheduled `minutes` from `now` (ms).
+ * /v5/stoptimes for one quay: departures scheduled `minutes` from `now` (ms),
+ * of the service day `day` (null: a trip id that does not name it).
  * @param {number} now
  * @param {object[]} rows
  */
@@ -44,6 +49,7 @@ export function timetable(now, rows) {
           pickupType = 'NORMAL',
           cancelled = false,
           tripCancelled = false,
+          day = dayOf(now),
         },
         index,
       ) => ({
@@ -55,7 +61,7 @@ export function timetable(now, rows) {
           departure: iso(now + minutes * 60_000),
           pickupType,
         },
-        tripId: `20261011_04:31_${PREFIX}${trip ?? `T${index}`}`,
+        tripId: `${day ? `${day}_04:31_` : ''}${PREFIX}${trip ?? `T${index}`}`,
         routeShortName: route,
         headsign,
         cancelled,
@@ -67,9 +73,10 @@ export function timetable(now, rows) {
 
 /**
  * The national feed: `updates` rows are scheduled `minutes` from `now` (ms)
- * and run `delay` seconds late.
+ * and run `delay` seconds late, on the service day `date` (null: not named).
+ * A trip of elsewhere is always there: the country is never without any.
  * @param {number} now
- * @param {{ trip: string, date?: string, start?: string, cancelled?: boolean,
+ * @param {{ trip: string, date?: string | null, start?: string, cancelled?: boolean,
  *   updates?: { stopId?: string, minutes?: number, delay?: number, skipped?: boolean,
  *   noData?: boolean }[] }[]} runs
  * @param {number | undefined} [timestamp]
@@ -78,26 +85,28 @@ export function nationalFeed(now, runs = [], timestamp = Math.floor(now / 1000))
   const seconds = Math.floor(now / 1000);
   return encodeFeed({
     timestamp,
-    entities: runs.map(({ trip, date, start, cancelled, updates = [] }, index) => ({
-      id: `e${index}`,
-      tripUpdate: {
-        trip: {
-          tripId: trip,
-          startDate: date,
-          startTime: start,
-          scheduleRelationship: cancelled ? 3 : 0,
+    entities: [{ trip: 'elsewhere' }, ...runs].map(
+      ({ trip, date = dayOf(now), start, cancelled, updates = [] }, index) => ({
+        id: `e${index}`,
+        tripUpdate: {
+          trip: {
+            tripId: trip,
+            startDate: date ?? undefined,
+            startTime: start,
+            scheduleRelationship: cancelled ? 3 : 0,
+          },
+          stopTimeUpdates: updates.map(
+            ({ stopId = DAM_ID, minutes = 0, delay = 0, skipped, noData }) => ({
+              stopId,
+              ...(skipped ? { scheduleRelationship: 1 } : {}),
+              ...(noData ? { scheduleRelationship: 2 } : {}),
+              ...(skipped || noData
+                ? {}
+                : { departure: { time: seconds + minutes * 60 + delay, delay } }),
+            }),
+          ),
         },
-        stopTimeUpdates: updates.map(
-          ({ stopId = DAM_ID, minutes = 0, delay = 0, skipped, noData }) => ({
-            stopId,
-            ...(skipped ? { scheduleRelationship: 1 } : {}),
-            ...(noData ? { scheduleRelationship: 2 } : {}),
-            ...(skipped || noData
-              ? {}
-              : { departure: { time: seconds + minutes * 60 + delay, delay } }),
-          }),
-        ),
-      },
-    })),
+      }),
+    ),
   });
 }

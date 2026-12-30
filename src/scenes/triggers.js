@@ -8,7 +8,7 @@
 // only does equality and membership: every threshold is decided here, and
 // travels as a plain value the scene can compare for equality.
 //
-// Events are computed from two consecutive reads of the same device, in the
+// Events are computed from the consecutive reads of the same device, in the
 // poll path (see `pollDevice` in src/devices/index.js):
 //   - nothing fires on the first read after a start: there is no transition
 //     without a previous value, and a container restart must not announce
@@ -36,45 +36,67 @@ export const SCENE_TRIGGERS = {
  */
 export const DEPARTURE_THRESHOLDS = [1, 2, 3, 5, 10, 15];
 
-/** @type {Map<string, unknown>} previous reading, per blueprint key. */
-const previousReadings = new Map();
+/**
+ * The fewest minutes each followed departure was seen at, per blueprint key.
+ * @type {Map<string, Map<string, number>>}
+ */
+const followed = new Map();
 
 /**
- * Forget the previous reading of one device: the next one starts afresh
+ * Forget the departures followed at one device: the next one starts afresh
  * (a device in outage, src/devices/outage.js).
  * @param {string} key the blueprint key
  */
 export function forgetSceneReading(key) {
-  previousReadings.delete(key);
+  followed.delete(key);
 }
 
-/** Forget every previous reading (configuration change, tests). */
+/** Forget every departure followed (configuration change, tests). */
 export function clearSceneMemory() {
-  previousReadings.clear();
+  followed.clear();
 }
 
 /**
- * The thresholds each bus of a stop crossed between two reads.
+ * The departures of a read to compare the next one with: each passage and the
+ * fewest minutes it was ever seen at. A bus whose delay grows then shrinks
+ * comes back to "5 minutes away": it already did, and is announced once.
  *
- * Unlike a feed that only gives countdowns, GTFS-Realtime identifies the trip:
- * a bus is followed by its trip_id, so the next bus of the same route taking
- * the place of the one that just left is never mistaken for a crossing. Every
- * mark crossed fires, not only the closest one: a stop read every five minutes
- * can go from 11 to 4 in one step, and a scene waiting for "10" is as entitled
- * to run as one waiting for "5". A trip absent from the previous read is not
+ * A passage is one run at one time (`passage`, src/api/realtime.js), never a
+ * trip id alone: the same trip_id runs again the next day, and a quiet stop
+ * shows both. Today's bus read against tomorrow's (1,444 minutes) would cross
+ * every mark at every read.
+ *
+ * @param {Map<string, number>} before
+ * @param {{ passage: string, minutes: number }[]} current
+ * @returns {Map<string, number>}
+ */
+export function followDepartures(before, current) {
+  return new Map(
+    current.map(({ passage, minutes }) => [
+      passage,
+      Math.min(minutes, before.get(passage) ?? Infinity),
+    ]),
+  );
+}
+
+/**
+ * The thresholds each bus of a stop crossed since the reads before.
+ *
+ * GTFS-Realtime identifies the trip: the next bus of the same route taking the
+ * place of the one that just left is never mistaken for a crossing. Every mark
+ * crossed fires, not only the closest one: a stop read every five minutes can
+ * go from 11 to 4 in one step, and a scene waiting for "10" is as entitled to
+ * run as one waiting for "5". A departure absent from the previous read is not
  * followed yet — it appeared, it did not approach.
  *
- * @param {{ tripId?: string, route: string, minutes: number }[]} previous
- * @param {{ tripId?: string, route: string, minutes: number }[]} current
+ * @param {Map<string, number>} before see `followDepartures`
+ * @param {{ passage: string, route: string, minutes: number }[]} current
  * @returns {{ departure: object, threshold: number }[]}
  */
-export function departureCrossings(previous, current) {
-  const before = new Map(
-    previous.filter((departure) => departure.tripId).map((d) => [d.tripId, d.minutes]),
-  );
+export function departureCrossings(before, current) {
   const crossings = [];
   for (const departure of current) {
-    const was = departure.tripId ? before.get(departure.tripId) : undefined;
+    const was = before.get(departure.passage);
     if (was === undefined) continue;
     for (const threshold of DEPARTURE_THRESHOLDS) {
       if (was > threshold && departure.minutes <= threshold) {
@@ -95,13 +117,13 @@ export function departureCrossings(previous, current) {
  * @param {object} blueprint the blueprint that was read
  * @param {string} deviceExternalId
  * @param {string} name the name of the device, for the scene variables
- * @param {unknown} previous the reading before this one
- * @param {unknown} current the reading that was just made
+ * @param {Map<string, number>} before the departures followed so far
+ * @param {object[]} departures the ones that were just read
  * @returns {{ key: string, data: Record<string, string | number | boolean | null> }[]}
  */
-export function sceneEventsBetween(blueprint, deviceExternalId, name, previous, current) {
+export function sceneEventsBetween(blueprint, deviceExternalId, name, before, departures) {
   if (blueprint.type !== STOP_TYPE) return [];
-  return departureCrossings(previous, current).map(({ departure, threshold }) => ({
+  return departureCrossings(before, departures).map(({ departure, threshold }) => ({
     key: SCENE_TRIGGERS.DEPARTURE_APPROACHING,
     data: {
       stop: deviceExternalId,
@@ -119,15 +141,16 @@ export function sceneEventsBetween(blueprint, deviceExternalId, name, previous, 
  * @param {object} gladys
  * @param {object} blueprint
  * @param {string} name the name of the device, for the scene variables
- * @param {unknown} reading what `blueprint.onPoll` returned
+ * @param {{ departures: object[] } | null | undefined} reading what `blueprint.onPoll` returned
  */
 export async function publishSceneEvents(gladys, blueprint, name, reading) {
   if (reading === undefined || reading === null) {
     return;
   }
-  const previous = previousReadings.get(blueprint.key);
-  previousReadings.set(blueprint.key, reading);
-  if (previous === undefined) {
+  const { departures } = reading;
+  const before = followed.get(blueprint.key);
+  followed.set(blueprint.key, followDepartures(before ?? new Map(), departures));
+  if (before === undefined) {
     return;
   }
 
@@ -135,8 +158,8 @@ export async function publishSceneEvents(gladys, blueprint, name, reading) {
     blueprint,
     blueprint.deviceExternalId(gladys),
     name,
-    previous,
-    reading,
+    before,
+    departures,
   );
   for (const { key, data } of events) {
     try {

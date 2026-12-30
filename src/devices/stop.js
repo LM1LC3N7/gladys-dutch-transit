@@ -31,7 +31,7 @@ import { gladysPollFrequency, stopPlatformId } from '../config.js';
 import { TEXT_FEATURE_RANGE } from './featureRange.js';
 import { changedStates } from './stateCache.js';
 import { publishDeviceStates } from './publish.js';
-import { fetchDepartures, RealtimeApiError } from '../api/realtime.js';
+import { fetchBoard, RealtimeApiError } from '../api/realtime.js';
 import { stopByCode } from '../api/stops.js';
 import { NETWORK } from '../network.js';
 
@@ -57,6 +57,7 @@ const LABELS = {
     route: (rank) => (rank === 1 ? 'Next departure route' : `Departure ${rank} route`),
     summary: 'Next departures',
     none: 'No upcoming departure',
+    incomplete: ' (list incomplete)',
     stop: 'stop',
   },
   fr: {
@@ -64,25 +65,29 @@ const LABELS = {
     route: (rank) => (rank === 1 ? 'Ligne du prochain passage' : `Ligne du passage ${rank}`),
     summary: 'Prochains passages',
     none: 'Aucun passage à venir',
+    incomplete: ' (liste incomplète)',
     stop: 'arrêt',
   },
 };
 
 /**
  * One-line board: "24 3 min · 24 11 min · 4 ~14 min". A scheduled time (a
- * vehicle not tracked yet) carries a "~".
+ * vehicle not tracked yet) carries a "~". A board missing a part of the
+ * timetable says so: another departure may come before these.
  * @param {{ route: string, minutes: number, realtime?: boolean }[]} departures
  * @param {string} language
+ * @param {boolean} [incomplete]
  */
-export function formatSummary(departures, language = 'fr') {
+export function formatSummary(departures, language = 'fr', incomplete = false) {
   if (departures.length === 0) {
     return LABELS[language].none;
   }
-  return departures
+  const board = departures
     .map((departure) =>
       `${departure.route} ${departure.realtime === false ? '~' : ''}${departure.minutes} min`.trim(),
     )
     .join(' · ');
+  return incomplete ? `${board}${LABELS[language].incomplete}` : board;
 }
 
 /** What every stop device name starts with, to find them in a list of devices. */
@@ -206,7 +211,7 @@ export function createStopBlueprint(stop) {
 
     /**
      * The upcoming departures of the stop, soonest first, route filter
-     * applied. Shared by the poll, the dashboard widget and the scene action,
+     * applied (`{ departures, incomplete }`). Shared by the poll, the dashboard widget and the scene action,
      * so the three always agree on what "the next bus" is.
      */
     read(config) {
@@ -217,7 +222,7 @@ export function createStopBlueprint(stop) {
           }),
         );
       }
-      return fetchDepartures(config, stop);
+      return fetchBoard(config, stop);
     },
 
     /**
@@ -249,14 +254,21 @@ export function createStopBlueprint(stop) {
 
     async onPoll(gladys, config) {
       const ids = gladys.externalIds(DEVICE_TYPE, platformId);
-      const departures = await this.read(config);
+      const reading = await this.read(config);
+      const { departures, incomplete } = reading;
 
-      logger.info(`Stop ${platformId}: ${departures.length} departure(s) upcoming`);
+      logger.info(
+        `Stop ${platformId}: ${departures.length} departure(s) upcoming${incomplete ? ', list incomplete' : ''}`,
+      );
 
       const states = [
         {
           device_feature_external_id: ids.feature(SUMMARY_FEATURE),
-          text: formatSummary(departures.slice(0, config.max_departures), config.language),
+          text: formatSummary(
+            departures.slice(0, config.max_departures),
+            config.language,
+            incomplete,
+          ),
         },
       ];
 
@@ -282,7 +294,7 @@ export function createStopBlueprint(stop) {
       }
       // The whole board, not the published slice: the scene triggers watch
       // every route of the stop (see src/scenes/triggers.js).
-      return departures;
+      return reading;
     },
   };
 }

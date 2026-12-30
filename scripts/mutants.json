@@ -246,12 +246,6 @@
     "to": "inFlight = (async"
   },
   {
-    "name": "the run of another day",
-    "file": "src/api/realtime.js",
-    "from": "scheduled >= start - EARLY_SECONDS && scheduled <= start + RUN_SECONDS",
-    "to": "true"
-  },
-  {
     "name": "start times off the local day",
     "file": "src/api/realtime.js",
     "from": "noonUtc / 1000 - hour * 3600",
@@ -270,24 +264,6 @@
     "to": ""
   },
   {
-    "name": "the other side of the street",
-    "file": "src/api/transitous.js",
-    "from": "if (!isQuay(place, stop)) return null;",
-    "to": ""
-  },
-  {
-    "name": "any error is an unknown stop",
-    "file": "src/api/transitous.js",
-    "from": "if (err.status !== 404) throw err;",
-    "to": ""
-  },
-  {
-    "name": "no fallback by place",
-    "file": "src/api/transitous.js",
-    "from": "if (entries.length === 0) {",
-    "to": "if (false) {"
-  },
-  {
     "name": "late vehicles dropped on renewal",
     "file": "src/api/transitous.js",
     "from": "scheduled >= nowSeconds - LATE_SECONDS",
@@ -303,18 +279,6 @@
     "name": "a timetable of any age",
     "file": "src/api/transitous.js",
     "from": "age >= SCHEDULE_MAX_MS",
-    "to": "false"
-  },
-  {
-    "name": "a used up timetable reads as no departure",
-    "file": "src/api/transitous.js",
-    "from": "entry.departures.at(-1).scheduled >= nowSeconds",
-    "to": "true"
-  },
-  {
-    "name": "a nearly used up timetable is not renewed",
-    "file": "src/api/transitous.js",
-    "from": "left < FEW_DEPARTURES",
     "to": "false"
   },
   {
@@ -406,5 +370,263 @@
     "file": "src/api/stops.js",
     "from": ".replace(/^0+(?=.)/, '')",
     "to": ""
+  },
+  {
+    "name": "the other side of the street",
+    "file": "src/api/transitous.js",
+    "from": "entry?.place && isQuay(entry.place, stop)",
+    "to": "entry?.place"
+  },
+  {
+    "name": "any error is an unknown stop",
+    "file": "src/api/transitous.js",
+    "from": "if (err.status !== 404 || key === PLACE) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "a stop_id gone and nobody there reads as no departure",
+    "file": "src/api/transitous.js",
+    "from": "passages.size === 0 && all.some((part) => part.gone)",
+    "to": "false"
+  },
+  {
+    "name": "no lookup by place",
+    "file": "src/api/transitous.js",
+    "from": "if (gone.length > 0) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "a used up timetable reads as no departure",
+    "file": "src/api/transitous.js",
+    "from": "return part.until >= nowSeconds;",
+    "to": "return true;"
+  },
+  {
+    "name": "a nearly used up timetable is not renewed",
+    "file": "src/api/transitous.js",
+    "from": "return part.until < nowSeconds + RUNNING_OUT_SECONDS;",
+    "to": "return false;"
+  },
+  {
+    "name": "a full answer has no end",
+    "file": "src/api/transitous.js",
+    "from": "const until = full ?",
+    "to": "const until = false ?"
+  },
+  {
+    "name": "only the first stop_id is asked",
+    "file": "src/api/transitous.js",
+    "from": "  for (const id of stop.ids) {\n    if (isDue",
+    "to": "  for (const id of stop.ids.slice(0, 1)) {\n    if (isDue"
+  },
+  {
+    "name": "the first stop_id that answers is enough",
+    "file": "src/api/transitous.js",
+    "from": "await readPart(stop, parts, id, nowSeconds, mono);",
+    "to": "{\n      await readPart(stop, parts, id, nowSeconds, mono);\n      if (!parts.get(id).gone) break;\n    }"
+  },
+  {
+    "name": "a passage under two stop_ids comes twice",
+    "file": "src/api/transitous.js",
+    "from": "if (!passages.has(key)) passages.set(key, departure);",
+    "to": "passages.set(`${key}${passages.size}`, departure);"
+  },
+  {
+    "name": "a stop_id already listed is asked too",
+    "file": "src/api/transitous.js",
+    "from": "if (!other || other === part) continue;",
+    "to": "continue;"
+  },
+  {
+    "name": "an idle stop_id is asked every half hour",
+    "file": "src/api/transitous.js",
+    "from": "part.empty >= 2 ? SCHEDULE_IDLE_MS",
+    "to": "false ? SCHEDULE_IDLE_MS"
+  },
+  {
+    "name": "one empty answer is enough to be idle",
+    "file": "src/api/transitous.js",
+    "from": "part.empty >= 2 ?",
+    "to": "part.empty >= 1 ?"
+  },
+  {
+    "name": "a part missing is not said",
+    "file": "src/api/transitous.js",
+    "from": "incomplete: good.length < all.length",
+    "to": "incomplete: false"
+  },
+  {
+    "name": "an answer full of other quays is no departure",
+    "file": "src/api/transitous.js",
+    "from": "if (full && own.length === 0) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "any answer without this quay is unknown",
+    "file": "src/api/transitous.js",
+    "from": "if (full && own.length === 0) {",
+    "to": "if (own.length === 0) {"
+  },
+  {
+    "name": "the passages without their day",
+    "file": "src/api/transitous.js",
+    "from": "`${tripId}|${serviceDay ?? ''}|${scheduled}`",
+    "to": "`${tripId}`"
+  },
+  {
+    "name": "the passages of a loop are one",
+    "file": "src/api/transitous.js",
+    "from": "`${tripId}|${serviceDay ?? ''}|${scheduled}`",
+    "to": "`${tripId}|${serviceDay ?? ''}`"
+  },
+  {
+    "name": "the service day is not read",
+    "file": "src/api/transitous.js",
+    "from": "/^(\\d{8})_/.exec(",
+    "to": "/^(\\d{9})_/.exec("
+  },
+  {
+    "name": "the run of another day",
+    "file": "src/api/realtime.js",
+    "from": "if (run.startDate && serviceDay) return run.startDate === serviceDay;",
+    "to": "if (run.startDate && serviceDay) return true;"
+  },
+  {
+    "name": "the service day of the run ignored",
+    "file": "src/api/realtime.js",
+    "from": "if (run.startDate && serviceDay) return run.startDate === serviceDay;",
+    "to": ""
+  },
+  {
+    "name": "without a day, any run",
+    "file": "src/api/realtime.js",
+    "from": "Math.abs(at - scheduled) < HALF_DAY_SECONDS",
+    "to": "true"
+  },
+  {
+    "name": "a cancelled run with nothing to date it",
+    "file": "src/api/realtime.js",
+    "from": "return at !== null && Math.abs(",
+    "to": "return at === null || Math.abs("
+  },
+  {
+    "name": "the planned time of a run ignored",
+    "file": "src/api/realtime.js",
+    "from": "runStart(run) ?? plannedTime(run)",
+    "to": "runStart(run)"
+  },
+  {
+    "name": "a feed without any trip",
+    "file": "src/api/realtime.js",
+    "from": "if (decoded(entry).entities === 0) {",
+    "to": "if (decoded(entry).entities < 0) {"
+  },
+  {
+    "name": "an incomplete empty board is no departure",
+    "file": "src/api/realtime.js",
+    "from": "(incomplete || until < nowSeconds + COVERED_SECONDS)",
+    "to": "until < nowSeconds + COVERED_SECONDS"
+  },
+  {
+    "name": "the end of a kept timetable is no departure",
+    "file": "src/api/realtime.js",
+    "from": "(incomplete || until < nowSeconds + COVERED_SECONDS)",
+    "to": "incomplete"
+  },
+  {
+    "name": "a first departure past the end is the next",
+    "file": "src/api/realtime.js",
+    "from": "incomplete: incomplete || beyond",
+    "to": "incomplete"
+  },
+  {
+    "name": "departures passed are not counted",
+    "file": "src/api/realtime.js",
+    "from": "  trackPassed(feed, schedule, nowSeconds);\n",
+    "to": ""
+  },
+  {
+    "name": "departures to come are counted",
+    "file": "src/api/realtime.js",
+    "from": "scheduled <= nowSeconds - PASSED_AFTER_SECONDS &&",
+    "to": ""
+  },
+  {
+    "name": "cancelled departures are counted",
+    "file": "src/api/realtime.js",
+    "from": "          !cancelled &&\n",
+    "to": ""
+  },
+  {
+    "name": "a few departures prove the tracking lost",
+    "file": "src/devices/tracking.js",
+    "from": "passages.size >= TRACKING_MIN &&",
+    "to": ""
+  },
+  {
+    "name": "one departure tracked is enough",
+    "file": "src/devices/tracking.js",
+    "from": "known <= passages.size * LOST_SHARE",
+    "to": "known === 0"
+  },
+  {
+    "name": "a departure that left the feed is unknown",
+    "file": "src/devices/tracking.js",
+    "from": "tracked || passages.get(passage) === true",
+    "to": "tracked"
+  },
+  {
+    "name": "every departure since the start counts",
+    "file": "src/devices/tracking.js",
+    "from": "if (passages.size <= TRACKING_WINDOW) break;",
+    "to": "break;"
+  },
+  {
+    "name": "the status is not told",
+    "file": "src/devices/tracking.js",
+    "from": "  listener?.();\n",
+    "to": ""
+  },
+  {
+    "name": "the tracking lost is not said",
+    "file": "src/status.js",
+    "from": "if (trackingLost()) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "the status does not follow the tracking",
+    "file": "src/app.js",
+    "from": "  setTrackingListener(refreshStatus);\n",
+    "to": ""
+  },
+  {
+    "name": "a delay that shrinks announces the bus again",
+    "file": "src/scenes/triggers.js",
+    "from": "Math.min(minutes, before.get(passage) ?? Infinity)",
+    "to": "minutes"
+  },
+  {
+    "name": "the summary hides a missing part",
+    "file": "src/devices/stop.js",
+    "from": "return incomplete ?",
+    "to": "return false ?"
+  },
+  {
+    "name": "the card hides a missing part",
+    "file": "src/widgets/index.js",
+    "from": "if (incomplete) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "a stop_id gone loses its timetable at once",
+    "file": "src/api/transitous.js",
+    "from": "if (!part.departures?.length) store(",
+    "to": "store("
+  },
+  {
+    "name": "the old timetable of a stop_id gone stays",
+    "file": "src/api/transitous.js",
+    "from": "if (!place.error && place.departures.length > 0) {",
+    "to": "if (false) {"
   }
 ]

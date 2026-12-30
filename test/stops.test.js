@@ -20,6 +20,11 @@ import { NETWORK, quayOf, stopNameOf } from '../src/network.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
+test('no quay has more than 8 stop_ids: each may cost a request', () => {
+  const { stops } = JSON.parse(read('gtfs/stops.json'));
+  assert.ok(Math.max(...stops.map(([, , , , ids]) => ids.length)) <= 8);
+});
+
 test('a quay number gives its name, its position and its stop_ids', () => {
   const stop = stopByCode('30005050');
   assert.equal(stop.name, 'Amsterdam, Dam');

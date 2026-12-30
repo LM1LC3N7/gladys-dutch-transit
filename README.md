@@ -53,9 +53,12 @@ Requires Gladys **5.3.0** or later.
 - **Timetable**: the feed only names what differs from the timetable. The
   next 100 departures of each watched stop come from Transitous, every half
   hour, and the feed is applied to them: delays, cancelled trips, skipped
-  stops. A departure the feed does not name is shown with a "~".
+  stops. A departure the feed does not name is shown with a "~". A trip only
+  the feed knows is not shown. Every `stop_id` of a quay is asked (8 at most),
+  and a list missing one of them says "incomplete".
 - **Failures are never "no departure"**: an error, an empty answer, a web page
-  or a feed dated more than 10 minutes ago is an error with a message.
+  or a feed dated more than 10 minutes ago is an error with a message. A feed
+  that names hardly any of the last departures shows in the status line.
 - **Politeness**: a User-Agent naming the integration, bounded bodies, and a
   pause per source after a 429, a 5xx, a 404/410 of the feed or no answer (1
   minute doubling up to 6 hours, `Retry-After` kept), saved in
@@ -101,7 +104,9 @@ architecture and the conventions.
   [CC0 1.0](https://gtfs.openov.nl/LICENSE.TXT). Provided "as is", without
   warranty; no endorsement implied.
 - Timetable: [Transitous](https://transitous.org/sources/), a free community
-  service run on the same open data and OpenStreetMap.
+  service run on the same open data and OpenStreetMap,
+  [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+  (ODbL).
 - Code: Apache License 2.0. Parts of `src/devices/` are adapted from
   [prohand/gladys-transport-commun-lyonnais](https://github.com/prohand/gladys-transport-commun-lyonnais)
   (Apache-2.0), see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

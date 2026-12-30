@@ -20,6 +20,7 @@ import { clearStateCache } from './devices/stateCache.js';
 import { clearPublishReports } from './devices/publish.js';
 import { clearReadings } from './devices/readings.js';
 import { clearOutages, setOutageListener } from './devices/outage.js';
+import { clearTracking, setTrackingListener } from './devices/tracking.js';
 import { startRefreshLoop, stopRefreshLoop } from './devices/refreshLoop.js';
 import { clearRealtimeCache } from './api/realtime.js';
 import { loadPauses, stopPauses } from './api/http.js';
@@ -136,6 +137,7 @@ export function createApp({
       clearPublishReports();
       clearSceneMemory();
       clearOutages();
+      clearTracking();
     }
     // Saved again unchanged: no cache is dropped (no read out of its
     // interval), but the house is looked up again — saving again is what the
@@ -202,12 +204,14 @@ export function createApp({
     stopRefreshLoop();
   });
 
-  // A device entering or leaving an outage changes what the status line says.
-  setOutageListener(() =>
+  // A device entering or leaving an outage changes what the status line says,
+  // and so does a feed that names none of the departures any more.
+  const refreshStatus = () =>
     reportConnectionStatus().catch((err) =>
       logger.warn(`Connection status not updated: ${err.message}`),
-    ),
-  );
+    );
+  setOutageListener(refreshStatus);
+  setTrackingListener(refreshStatus);
 
   /** Publish the devices described by the current configuration, by name. */
   async function publishDevices() {
@@ -236,6 +240,7 @@ export function createApp({
     configLoader.stop();
     stopRefreshLoop();
     setOutageListener(null);
+    setTrackingListener(null);
     return pauses.stop();
   });
 

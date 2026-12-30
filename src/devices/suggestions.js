@@ -132,7 +132,7 @@ export async function refreshSuggestions(gladys, config) {
   try {
     const near = stopsNear(home, STOP_RADIUS_METERS).slice(0, wantedStops);
     for (const stop of near) {
-      // One request per stop, once a day at most (cached): the name and the
+      // One request per stop_id, every half hour at most (cached): the name and the
       // directions are what make the suggestion recognizable.
       const description = await describeStop(stop.code);
       next.stops.push({

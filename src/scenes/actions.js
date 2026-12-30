@@ -37,8 +37,9 @@ export const SCENE_ACTIONS = {
     } catch (err) {
       rethrowReadable(err);
     }
-    const all = await blueprint.read(config);
-    recordReading(blueprint.key, all);
+    const reading = await blueprint.read(config);
+    recordReading(blueprint.key, reading);
+    const { departures: all, incomplete } = reading;
     const route = normalizeRoute(fields.route);
     const departures = route
       ? all.filter((departure) => normalizeRoute(departure.route) === route)
@@ -48,7 +49,11 @@ export const SCENE_ACTIONS = {
       route: next?.route ?? '',
       minutes: next?.minutes ?? null,
       following_minutes: following?.minutes ?? null,
-      summary: formatSummary(departures.slice(0, config.max_departures), config.language),
+      summary: formatSummary(
+        departures.slice(0, config.max_departures),
+        config.language,
+        incomplete,
+      ),
       count: departures.length,
     };
   },

@@ -110,6 +110,15 @@ test('a scheduled departure is grey and marked "~", with a line saying what it m
   assert.doesNotMatch(JSON.stringify(tracked), /~/);
 });
 
+test('a board read in part says so', () => {
+  const row = { route: '24', headsign: 'VUmc', minutes: 5, realtime: true };
+  const content = departuresContent('Arrêt', [row], true);
+  assertValid(content);
+  assert.match(content.components.at(-1).text.fr, /^Liste incomplète/);
+  assert.match(content.components.at(-1).text.en, /^List incomplete/);
+  assert.doesNotMatch(JSON.stringify(departuresContent('Arrêt', [row])), /incompl/);
+});
+
 test('a departure without a line name still has a label', () => {
   const now = Math.floor(Date.now() / 1000);
   const content = departuresContent('Arrêt', [

@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clearPollSchedule, dueForRead } from '../src/devices/pollSchedule.js';
 import { changedStates, clearStateCache } from '../src/devices/stateCache.js';
-import { fetchDepartures } from '../src/api/realtime.js';
+import { fetchBoard } from '../src/api/realtime.js';
 import { normalizeConfig } from '../src/config.js';
 import { FEED_PATH, nationalFeed, timetable, TIMETABLE_PATH } from './helpers/fixtures.js';
 import { resetSources } from './helpers/reset.js';
@@ -62,7 +62,7 @@ test('M6: the feed is read once a minute on a running clock, never faster, two t
     const mono = clock();
     if (!dueForRead('stop:30005050', 60_000, mono)) return;
     const before = feedReads();
-    await fetchDepartures(config, stop, { now, mono });
+    await fetchBoard(config, stop, { now, mono });
     if (feedReads() > before) reads.push(mono);
   };
   const timers = [setInterval(tick, 30_000 / SCALE)];

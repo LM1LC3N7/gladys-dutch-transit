@@ -66,6 +66,7 @@ src/devices/publish.js        publishes only to the features the created device 
 src/devices/readings.js       last reading per device, shared with the widgets
 src/devices/refreshLoop.js    the container's own ticker over the created devices
 src/devices/outage.js         reads failing in a row: unknown states once, status line
+src/devices/tracking.js       departures the feed does not know: ids no longer matching, status line
 src/scenes/triggers.js        scene events, computed between two polls of a device
 src/scenes/actions.js         scene actions: a fresh read handed to the scene
 src/widgets/index.js          dashboard widget
@@ -91,7 +92,9 @@ cards.
   skipped stop carries no time, cancelled trips linger, `start_time` may go
   past 24h.
 - **Timetable**: `api.transitous.org/api/v5/stoptimes`, ids `nl-OpenOV_<id>`,
-  same trip ids as the feed. An unknown stop is a 404. Open-source,
+  same trip ids as the feed, prefixed with the service day and the start time
+  (`20261230_24:21_…`, the feed's `start_date` and `start_time`). A trip id
+  comes back every day: **a run is its trip id and its service day**. An unknown stop is a 404. Open-source,
   non-commercial use, User-Agent with a contact, stay light: keep the caches.
 - **Static GTFS**: `gtfs-nl.zip`, 220 MB, Range accepted: only its directory
   and `stops.txt` are ever read, by `update-stops`.
@@ -108,8 +111,8 @@ cards.
 - Comments explain **why**, in full sentences, in English.
 - Every user-visible string in the manifest, actions and widgets is bilingual
   (`{ en, fr }`); text features follow the `language` setting.
-- **An error is never "no departure"**: neither is an empty body, a web page or
-  a stale feed.
+- **An error is never "no departure"**: neither is an empty body, a web page, a
+  stale feed, a feed without any trip, nor a timetable read in part.
 - **External ids, feature keys, manifest keys are forever**: Gladys keys the
   devices, the scenes and the dashboards on them. Created devices are rebuilt
   from their params (`stop_code`, `routes`): never rename those.

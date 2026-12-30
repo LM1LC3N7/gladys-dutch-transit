@@ -21,6 +21,8 @@ the notes of the version's GitHub Release.
 - A departures board for the dashboard, a "Departure approaching" scene
   trigger and a "Read the next departures" scene action.
 - A failed, empty or stale real-time feed is reported as such, never as "no
-  departure".
+  departure". A stop whose timetable was read in part says "list incomplete".
+- The status line says so when the real-time feed names hardly any of the last
+  departures of the stops.
 
 [Unreleased]: https://github.com/LM1LC3N7/gladys-dutch-transit/commits/main

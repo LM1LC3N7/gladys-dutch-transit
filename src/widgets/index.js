@@ -111,8 +111,9 @@ function departureColor({ delaySeconds = 0, realtime }) {
  * @param {string} name
  * @param {{ route: string, minutes: number, delaySeconds?: number,
  *   realtime?: boolean }[]} departures
+ * @param {boolean} [incomplete] a part of the timetable could not be read
  */
-export function departuresContent(name, departures) {
+export function departuresContent(name, departures, incomplete = false) {
   const components = [heading(name)];
   const board = departures.slice(0, BOARD_ROWS);
   const [next] = board;
@@ -141,6 +142,16 @@ export function departuresContent(name, departures) {
       color: departureColor(departure),
     })),
   });
+  if (incomplete) {
+    components.push({
+      type: 'text',
+      variant: WIDGET_TEXT_VARIANTS.CAPTION,
+      text: {
+        en: 'List incomplete: a part of the timetable could not be read.',
+        fr: 'Liste incomplète : une partie des horaires n’a pas pu être lue.',
+      },
+    });
+  }
   if (board.some((departure) => departure.realtime === false)) {
     components.push({
       type: 'text',
@@ -178,8 +189,12 @@ function latestReading(blueprint, config, widgetKey) {
 const HANDLERS = {
   async [WIDGET_KEYS.DEPARTURES](gladys, { settings, config }) {
     const blueprint = findSelectedBlueprint(gladys, settings.stop, config, STOP_TYPE);
-    const departures = await latestReading(blueprint, config, WIDGET_KEYS.DEPARTURES);
-    return departuresContent(deviceName(gladys, blueprint, config), departures);
+    const { departures, incomplete } = await latestReading(
+      blueprint,
+      config,
+      WIDGET_KEYS.DEPARTURES,
+    );
+    return departuresContent(deviceName(gladys, blueprint, config), departures, incomplete);
   },
 };
 

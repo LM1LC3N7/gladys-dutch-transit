@@ -10,13 +10,19 @@
 // Transitous is a free, community-run public transport routing service
 // (MOTIS) that loads this very timetable among a thousand others, with the
 // same trip ids. It gives the next scheduled departures of ONE stop, with
-// their line and direction, in a few kilobytes; src/api/realtime.js then
-// applies the feed to them.
+// their line and direction, in 200 to 400 KB of JSON (a tenth of it on the
+// wire); src/api/realtime.js then applies the feed to them.
 //
 // Its usage policy (https://transitous.org/api/) asks for a User-Agent naming
 // the application and a contact (src/api/http.js sends it), for open-source,
 // non-commercial use only, and to stay light: a timetable is read again every
 // half hour, never per refresh.
+//
+// A quay may have several stop_ids (8 at most in the table), some of them
+// meters apart, each with its own departures: every one is asked, one request
+// at a time, and the answers are merged. An id already listed by the answer of
+// another one is not asked, and one that serves nothing is asked every three
+// hours only. While a part is missing, the timetable says so (`incomplete`).
 //
 // Transitous ids are the GTFS ids prefixed with the feed (NETWORK.transitousPrefix).
 // -----------------------------------------------------------------------------
@@ -34,48 +40,59 @@ const routeOrder = new Intl.Collator('en', { numeric: true });
 
 export const TRANSITOUS_API_URL = 'https://api.transitous.org/api';
 
-/** How many departures a timetable holds: over an hour of the busiest quays. */
+/** How many departures an answer holds: over an hour of the busiest quays. */
 export const SCHEDULE_COUNT = 100;
 /** A timetable is read again after this. */
 export const SCHEDULE_REFRESH_MS = 30 * 60_000;
 /** One that is running out is read again sooner, and so is a failed one. */
 export const SCHEDULE_RETRY_MS = 5 * 60_000;
+/** A stop_id without any departure twice in a row is asked this often. */
+export const SCHEDULE_IDLE_MS = 3 * 60 * 60_000;
 /** A vehicle later than this is not waited for. */
 const LATE_SECONDS = 60 * 60;
-/** Fewer departures left than this: running out. */
-const FEW_DEPARTURES = 5;
+/** A timetable ending sooner than this is running out. */
+const RUNNING_OUT_SECONDS = 15 * 60;
 /** A timetable older than this is not shown any more. */
 export const SCHEDULE_MAX_MS = 6 * 60 * 60_000;
 
-// Only the quay itself: Transitous would otherwise answer for every quay of
-// the stop, and the one across the street goes the other way.
-const QUAY_RADIUS_METERS = 5;
+// Only the stop_id asked for: Transitous would otherwise answer for every quay
+// of the stop, and the one across the street goes the other way. Not 0: the
+// rounding of the coordinates then loses the stop itself.
+const ID_RADIUS_METERS = 1;
 /** Two positions of one quay: the rounding of the coordinates. */
 const SAME_PLACE_METERS = 2;
+/** A quay looked up by its place: every stop `SAME_PLACE_METERS` may accept. */
+const PLACE_RADIUS_METERS = 3;
 
 /** Error of the Transitous API, with the explanation the user can act on. */
 export class TransitousError extends Error {
   /**
    * @param {string} message
-   * @param {{ status?: number }} [details]
+   * @param {{ status?: number, userMessage?: { en: string, fr: string } }} [details]
    */
-  constructor(message, { status } = {}) {
+  constructor(message, { status, userMessage } = {}) {
     super(message);
     this.name = 'TransitousError';
     this.status = status;
-    this.userMessage = {
+    this.userMessage = userMessage ?? {
       en: 'The timetable (Transitous) does not answer right now: a later refresh will try again.',
       fr: 'Les horaires (Transitous) ne répondent pas pour l’instant : un prochain rafraîchissement réessaiera.',
     };
   }
 }
 
-async function getStopTimes(query) {
+/** Transitous answers, but not about the coming departures of the stop. */
+export const UNCERTAIN_MESSAGE = {
+  en: 'The timetable (Transitous) does not tell the next departures of this stop right now: they are unknown. A later refresh will try again.',
+  fr: 'Les horaires (Transitous) ne disent pas les prochains passages de cet arrêt pour l’instant : ils sont inconnus. Un prochain rafraîchissement réessaiera.',
+};
+
+async function getStopTimes(query, radius) {
   let response;
   try {
     response = await request(
       `${TRANSITOUS_API_URL}/v5/stoptimes?${query}&n=${SCHEDULE_COUNT}` +
-        `&radius=${QUAY_RADIUS_METERS}&exactRadius=true`,
+        `&radius=${radius}&exactRadius=true`,
       { headers: { Accept: 'application/json' } },
     );
   } catch (err) {
@@ -110,6 +127,17 @@ export function gtfsId(transitousId) {
   const value = String(transitousId ?? '');
   const at = value.lastIndexOf(NETWORK.transitousPrefix);
   return at === -1 ? value : value.slice(at + NETWORK.transitousPrefix.length);
+}
+
+/**
+ * The service day of a Transitous trip id: `20261230_24:21_nl-OpenOV_410120129`
+ * → `20261230`. It is the `start_date` of the feed: a run leaving after
+ * midnight belongs to the day before in both.
+ * @param {unknown} transitousId
+ * @returns {string | null} null for an id of another shape
+ */
+export function serviceDayOf(transitousId) {
+  return /^(\d{8})_/.exec(String(transitousId ?? ''))?.[1] ?? null;
 }
 
 /** The longest headsign read; the rest is cut. */
@@ -151,58 +179,55 @@ function isQuay(place, stop) {
   );
 }
 
+/** When an entry leaves, by the timetable (POSIX seconds), NaN when it does not. */
+function scheduledAt(entry) {
+  return Math.floor(Date.parse(entry.place?.scheduledDeparture ?? entry.place?.departure) / 1000);
+}
+
 /**
  * One scheduled departure, or null for an entry that is none.
- * @param {object} entry
- * @param {import('./stops.js').Stop} stop
+ * @param {object} entry of the quay
  */
-function readEntry(entry, stop) {
-  const place = entry?.place ?? {};
-  if (!isQuay(place, stop)) return null;
+function readEntry(entry) {
+  const { place } = entry;
   // A terminus: the trip ends here, nobody boards it.
   if (place.pickupType === 'NOT_ALLOWED') return null;
-  const at = Date.parse(place.scheduledDeparture ?? place.departure);
-  if (!Number.isFinite(at)) return null;
+  const scheduled = scheduledAt(entry);
+  if (!Number.isFinite(scheduled)) return null;
   const route = String(entry.routeShortName || entry.displayName || entry.routeLongName || '')
     .trim()
     .slice(0, 40);
   return {
     tripId: gtfsId(entry.tripId),
+    serviceDay: serviceDayOf(entry.tripId),
     stopId: gtfsId(place.stopId),
     route,
     headsign: tidyHeadsign(entry.headsign, route),
-    scheduled: Math.floor(at / 1000),
+    scheduled,
     cancelled: entry.cancelled === true || entry.tripCancelled === true || place.cancelled === true,
   };
 }
 
-/** The timetable of a quay, by its stop_id, else by its place. */
-async function readSchedule(stop) {
-  for (const id of stop.ids) {
-    try {
-      return await getStopTimes(`stopId=${encodeURIComponent(NETWORK.transitousPrefix + id)}`);
-    } catch (err) {
-      // 404: a stop_id of another day.
-      if (err.status !== 404) throw err;
-    }
-  }
-  const entries = await getStopTimes(`center=${stop.lat},${stop.lon}`);
-  if (entries.length === 0) {
-    throw new TransitousError(`Stop ${stop.code} is not in the timetable of Transitous`);
-  }
-  return entries;
-}
-
 /**
- * @typedef {{ tripId: string, stopId: string, route: string, headsign: string,
- *   scheduled: number, cancelled: boolean }} ScheduledDeparture
+ * @typedef {{ tripId: string, serviceDay: string | null, stopId: string, route: string,
+ *   headsign: string, scheduled: number, cancelled: boolean }} ScheduledDeparture
+ *
+ * What one stop_id (or the place) of a quay last answered. `at` (last good
+ * read) and `attempt` are on the monotonic clock; `until` is the POSIX time up
+ * to which the answer is complete, Infinity when it holds everything there is.
+ * @typedef {{ at: number, attempt: number, departures: ScheduledDeparture[] | null,
+ *   until: number, empty: number, gone: boolean, error: Error | null }} Part
+ *
+ * @typedef {{ departures: ScheduledDeparture[], until: number, incomplete: boolean }} Schedule
  */
 
+/** The part of a quay looked up by its place, among those of its stop_ids. */
+const PLACE = 'place';
+
 /**
- * The timetables read, per stop code. `at` and `attempt` are on the monotonic
- * clock.
- * @type {Map<string, { at: number, attempt: number, departures: ScheduledDeparture[] | null,
- *   error: Error | null, pending: Promise<void> | null }>}
+ * The timetables read, per stop code.
+ * @type {Map<string, { asked: number, parts: Map<string, Part>,
+ *   pending: Promise<void> | null }>}
  */
 const schedules = new Map();
 
@@ -211,13 +236,27 @@ export function clearTransitousCache() {
   schedules.clear();
 }
 
-/** Whether a timetable still says something of what comes next. */
-function usable(entry, nowSeconds, mono) {
-  if (!entry.departures) return false;
-  const age = mono - entry.at;
+const newPart = () => ({
+  at: -Infinity,
+  attempt: -Infinity,
+  departures: null,
+  until: Infinity,
+  empty: 0,
+  gone: false,
+  error: null,
+});
+
+/** One passage of one run: the same trip_id runs again on other days. */
+export const passageKey = ({ tripId, serviceDay, scheduled }) =>
+  `${tripId}|${serviceDay ?? ''}|${scheduled}`;
+
+/** Whether a part still says something of what comes next. */
+function usable(part, nowSeconds, mono) {
+  if (!part.departures) return false;
+  const age = mono - part.at;
   if (age < 0 || age >= SCHEDULE_MAX_MS) return false;
-  // Read empty: a stop nothing serves. Run out: unknown, not "no departure".
-  return entry.departures.length === 0 || entry.departures.at(-1).scheduled >= nowSeconds;
+  // Run out: unknown, not "no departure".
+  return part.until >= nowSeconds;
 }
 
 /**
@@ -225,23 +264,142 @@ function usable(entry, nowSeconds, mono) {
  * the new one, starting now, may lack: a late vehicle is still to come.
  */
 function lateOnes(before, read, nowSeconds) {
-  const known = new Set(read.map(({ tripId, scheduled }) => `${tripId}|${scheduled}`));
+  const known = new Set(read.map(passageKey));
   return (before ?? []).filter(
-    ({ tripId, scheduled }) =>
-      scheduled < nowSeconds &&
-      scheduled >= nowSeconds - LATE_SECONDS &&
-      !known.has(`${tripId}|${scheduled}`),
+    (departure) =>
+      departure.scheduled < nowSeconds &&
+      departure.scheduled >= nowSeconds - LATE_SECONDS &&
+      !known.has(passageKey(departure)),
   );
 }
 
-function isDue(entry, nowSeconds, mono) {
-  if (mono < entry.attempt) return true;
-  const sinceAttempt = mono - entry.attempt;
+function isDue(part, nowSeconds, mono) {
+  if (mono < part.attempt) return true;
+  const sinceAttempt = mono - part.attempt;
   if (sinceAttempt < SCHEDULE_RETRY_MS) return false;
-  if (entry.error || !entry.departures) return true;
-  if (sinceAttempt >= SCHEDULE_REFRESH_MS) return true;
-  const left = entry.departures.filter((next) => next.scheduled >= nowSeconds).length;
-  return entry.departures.length > 0 && left < FEW_DEPARTURES;
+  if (part.error || !part.departures) return true;
+  if (sinceAttempt >= (part.empty >= 2 ? SCHEDULE_IDLE_MS : SCHEDULE_REFRESH_MS)) return true;
+  return part.until < nowSeconds + RUNNING_OUT_SECONDS;
+}
+
+/** A good answer, kept in its part. */
+function store(part, departures, until, nowSeconds, mono) {
+  part.departures = [...lateOnes(part.departures, departures, nowSeconds), ...departures];
+  part.until = until;
+  part.at = mono;
+  part.attempt = mono;
+  part.error = null;
+}
+
+/**
+ * Ask one part of a quay. The other stop_ids its answer lists are read with
+ * it: Transitous answers for every stop within the meter.
+ */
+async function readPart(stop, parts, key, nowSeconds, mono) {
+  const part = parts.get(key);
+  part.attempt = mono;
+  let entries;
+  try {
+    entries =
+      key === PLACE
+        ? await getStopTimes(`center=${stop.lat},${stop.lon}`, PLACE_RADIUS_METERS)
+        : await getStopTimes(
+            `stopId=${encodeURIComponent(NETWORK.transitousPrefix + key)}`,
+            ID_RADIUS_METERS,
+          );
+    part.gone = false;
+  } catch (err) {
+    if (err.status !== 404 || key === PLACE) {
+      part.error = err;
+      logger.warn(`Timetable of stop ${stop.code} (${key}) not read: ${err.message}`);
+      return;
+    }
+    // 404: a stop_id of another day. What it last said stands until the place
+    // of the quay answers (`readDue`).
+    part.gone = true;
+    part.error = null;
+    part.empty += 1;
+    if (!part.departures?.length) store(part, [], Infinity, nowSeconds, mono);
+    return;
+  }
+  const own = entries.filter((entry) => entry?.place && isQuay(entry.place, stop));
+  const full = entries.length >= SCHEDULE_COUNT;
+  if (full && own.length === 0) {
+    // Other quays took all the room: nothing is known of this one.
+    part.error = new TransitousError(`Stop ${stop.code} (${key}): only other quays answered`, {
+      userMessage: UNCERTAIN_MESSAGE,
+    });
+    logger.warn(part.error.message);
+    return;
+  }
+  const until = full ? Math.max(...entries.map(scheduledAt).filter(Number.isFinite)) : Infinity;
+  store(part, own.map(readEntry).filter(Boolean), until, nowSeconds, mono);
+  part.empty = own.length === 0 ? part.empty + 1 : 0;
+  if (key === PLACE) return;
+  for (const id of new Set(own.map((entry) => gtfsId(entry.place.stopId)))) {
+    const other = parts.get(id);
+    if (!other || other === part) continue;
+    store(other, [], until, nowSeconds, mono);
+    other.empty = 0;
+    other.gone = false;
+  }
+}
+
+/** Ask the parts of a quay that are due, one after the other. */
+async function readDue(stop, parts, nowSeconds, mono) {
+  // All of them first: the answer of one may fill in the next ones.
+  for (const id of stop.ids) if (!parts.has(id)) parts.set(id, newPart());
+  for (const id of stop.ids) {
+    if (isDue(parts.get(id), nowSeconds, mono)) await readPart(stop, parts, id, nowSeconds, mono);
+  }
+  // A stop_id numbered anew since the table was made: whatever stands on the
+  // place of the quay.
+  const gone = stop.ids.map((id) => parts.get(id)).filter((part) => part.gone);
+  if (gone.length > 0) {
+    if (!parts.has(PLACE)) parts.set(PLACE, newPart());
+    const place = parts.get(PLACE);
+    if (isDue(place, nowSeconds, mono)) {
+      await readPart(stop, parts, PLACE, nowSeconds, mono);
+      if (!place.error && place.departures.length > 0) {
+        for (const part of gone) store(part, [], Infinity, nowSeconds, mono);
+      }
+    }
+  } else {
+    parts.delete(PLACE);
+  }
+}
+
+/**
+ * The parts of a quay as one timetable, soonest first.
+ * @returns {Schedule}
+ */
+function merge(stop, parts, nowSeconds, mono) {
+  const all = [...parts.values()];
+  const good = all.filter((part) => usable(part, nowSeconds, mono));
+  const failure = all.find((part) => part.error)?.error;
+  if (good.length === 0) {
+    throw failure ?? new TransitousError(`The timetable of stop ${stop.code} has run out`);
+  }
+  const passages = new Map();
+  for (const departure of good.flatMap((part) => part.departures)) {
+    const key = passageKey(departure);
+    if (!passages.has(key)) passages.set(key, departure);
+  }
+  // A stop_id is gone and nothing took its place: unknown, never "no
+  // departure".
+  if (passages.size === 0 && all.some((part) => part.gone)) {
+    throw (
+      failure ??
+      new TransitousError(`Stop ${stop.code} is not in the timetable of Transitous`, {
+        userMessage: UNCERTAIN_MESSAGE,
+      })
+    );
+  }
+  return {
+    departures: [...passages.values()].sort((a, b) => a.scheduled - b.scheduled),
+    until: Math.min(...good.map((part) => part.until)),
+    incomplete: good.length < all.length,
+  };
 }
 
 /**
@@ -252,7 +410,8 @@ function isDue(entry, nowSeconds, mono) {
  * @param {string} code the quay number
  * @param {{ mono?: number, now?: number }} [options] `mono` ages the cache
  *   (monotonic clock), `now` is the wall clock, in ms
- * @returns {Promise<ScheduledDeparture[]>}
+ * @returns {Promise<Schedule>} `until`: the POSIX time up to which nothing is
+ *   missing; `incomplete`: a stop_id of the quay could not be read
  */
 export async function scheduleOf(code, { mono = performance.now(), now = Date.now() } = {}) {
   const stop = stopByCode(code);
@@ -261,41 +420,27 @@ export async function scheduleOf(code, { mono = performance.now(), now = Date.no
   let entry = schedules.get(stop.code);
   if (!entry) {
     // The stops nobody asks about any more (a search, a deleted device).
-    for (const [other, { attempt }] of schedules) {
-      if (mono - attempt >= SCHEDULE_MAX_MS) schedules.delete(other);
+    for (const [other, { asked }] of schedules) {
+      if (mono - asked >= SCHEDULE_MAX_MS) schedules.delete(other);
     }
-    entry = { at: mono, attempt: -Infinity, departures: null, error: null, pending: null };
+    entry = { asked: mono, parts: new Map(), pending: null };
     schedules.set(stop.code, entry);
   }
-  if (!entry.pending && isDue(entry, nowSeconds, mono)) {
-    entry.attempt = mono;
-    entry.pending = readSchedule(stop)
-      .then((entries) => {
-        const read = entries.map((raw) => readEntry(raw, stop)).filter(Boolean);
-        entry.departures = [...lateOnes(entry.departures, read, nowSeconds), ...read].sort(
-          (a, b) => a.scheduled - b.scheduled,
-        );
-        entry.at = mono;
-        entry.error = null;
-      })
-      .catch((err) => {
-        entry.error = err;
-        logger.warn(`Timetable of stop ${stop.code} not read: ${err.message}`);
-      })
-      .finally(() => {
-        entry.pending = null;
-      });
-  }
-  if (entry.pending) await entry.pending;
-  if (usable(entry, nowSeconds, mono)) return entry.departures;
-  throw entry.error ?? new TransitousError(`The timetable of stop ${stop.code} has run out`);
+  entry.asked = mono;
+  entry.pending ??= readDue(stop, entry.parts, nowSeconds, mono).finally(() => {
+    entry.pending = null;
+  });
+  await entry.pending;
+  return merge(stop, entry.parts, nowSeconds, mono);
 }
 
 /** The trips of every timetable held: what the decoder of the feed keeps. */
 export function scheduledTripIds() {
   const ids = new Set();
-  for (const { departures } of schedules.values()) {
-    for (const { tripId } of departures ?? []) ids.add(tripId);
+  for (const { parts } of schedules.values()) {
+    for (const { departures } of parts.values()) {
+      for (const { tripId } of departures ?? []) ids.add(tripId);
+    }
   }
   return ids;
 }
@@ -316,7 +461,7 @@ export async function describeStop(code, options) {
   if (!stop) return null;
   let departures;
   try {
-    departures = await scheduleOf(code, options);
+    ({ departures } = await scheduleOf(code, options));
   } catch (err) {
     logger.debug(`Stop ${code} could not be described: ${err.message}`);
     return null;
