@@ -435,8 +435,9 @@ function applyRun(run, { scheduled, cancelled }, stopIds) {
 
 /**
  * @typedef {{ route: string, headsign: string, tripId: string, passage: string, time: number,
- *   minutes: number, delaySeconds: number | undefined, realtime: boolean }} Departure
- *   `passage` tells the passages of one trip id apart: another day, a loop
+ *   minutes: number, gone: boolean, delaySeconds: number | undefined, realtime: boolean }} Departure
+ *   `passage` tells the passages of one trip id apart: another day, a loop;
+ *   `gone`: its time is past, by a few seconds at most
  * @typedef {{ departures: Departure[], incomplete: boolean }} Board `incomplete`:
  *   a part of the timetable of the stop could not be read
  */
@@ -475,6 +476,7 @@ export function boardOf(feed, schedule, stop, nowSeconds) {
       passage: passageKey(entry),
       time: passage.time,
       minutes: Math.max(0, Math.floor((passage.time - nowSeconds) / 60)),
+      gone: passage.time < nowSeconds,
       delaySeconds: passage.delay,
       realtime: passage.realtime,
     });

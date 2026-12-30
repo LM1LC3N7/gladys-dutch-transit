@@ -4,6 +4,7 @@
 
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { GladysApiError } from '@gladysassistant/integration-sdk';
 import { createFakeGladys } from './helpers/fakeGladys.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
 import { DAM, FEED_PATH, nationalFeed, timetable, TIMETABLE_PATH } from './helpers/fixtures.js';
@@ -202,7 +203,7 @@ test('an event Gladys refused is sent at the next read; an outage repeats nothin
   const accept = gladys.publishSceneEvent;
   await publish(gladys, bus('A', 6));
   gladys.publishSceneEvent = async () => {
-    throw new Error('HTTP 503');
+    throw new GladysApiError(503, 'UNAVAILABLE', 'Not now');
   };
   await publish(gladys, bus('A', 5));
   gladys.publishSceneEvent = accept;

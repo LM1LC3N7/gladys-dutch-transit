@@ -46,7 +46,7 @@
 - **Not seen by the lookup**: an id _added_ to a quay away from the others (18
   quays in those 6 days), and two quays within 2 m of each other numbered anew
   together (Almelo, Centrumplein C and D, the last of the 8: C then shows departures of D too). Only a
-  new table settles them. The docs say the first.
+  new table settles them. The docs say both.
 - **A run is its trip id AND its service day**: a trip id comes back every day.
   Transitous writes the day in its own trip ids, the same as the `start_date` of
   the feed, after midnight too (checked 2026-12-30: 86 of 86; the start times
@@ -64,7 +64,12 @@
 - **A scene event fires once** per run, service day and threshold, for each
   value of `tracking`: a delay that grows then shrinks, or a "~" that becomes
   tracked, does not announce the bus again. A "~" under a mark takes nothing from
-  the tracked crossing that follows.
+  the tracked crossing that follows. Kept in memory only: a restart forgets it.
+- **An event that fails** (rule of the lot): refused by Gladys (`GladysApiError`)
+  or never sent (no connection: the `cause` of "fetch failed"), it is tried once
+  more, at the next read, if it is still the lowest mark of a vehicle that has not
+  left. An answer that is lost (`TimeoutError` of the SDK after 15 s, connection
+  cut) counts as sent: the scene may have run.
 - **Status line**: the stops still to add come first, the tracking lost after
   them. Only the routes kept by the filter of a stop are counted for it.
 - **Ids that no longer match**: of the last 20 departures that should have

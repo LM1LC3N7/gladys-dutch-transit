@@ -72,6 +72,10 @@ Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
   reste alors rien à afficher, l’arrêt compte comme non lu, jamais comme « aucun
   passage ». Une partie ajoutée à un arrêt après la création de cette version
   n’est pas connue : ses passages manquent sans cette mention.
+- **Deux quais à 2 m ou moins l’un de l’autre**, quand ils changent de numéro
+  ensemble dans les données, peuvent afficher chacun des passages de l’autre, sans
+  mention, jusqu’à ce qu’une mise à jour de l’intégration apporte la nouvelle liste
+  des arrêts (vu pour une seule paire de quais en 6 jours).
 
 Quand un serveur est surchargé (HTTP 429, 5xx), ne publie plus le flux (HTTP
 404, 410) ou ne répond pas, l’intégration le laisse tranquille une minute, puis
@@ -149,7 +153,10 @@ Les courses supprimées et celles qui ne desservent pas votre arrêt sont
   heure suivie.
 - Une course ne lance qu’une fois la scène pour un même nombre de minutes, même
   si son retard change, ou si elle est d’abord prévue puis suivie (un redémarrage
-  de l’intégration, ou un changement de sa configuration, l’oublie).
+  de l’intégration, ou un changement de sa configuration, l’oublie). Si Gladys
+  refuse l’événement, il est renvoyé une seule fois, à la lecture suivante, s’il
+  est encore vrai : pas pour un véhicule parti, de nouveau plus loin, ou déjà
+  passé sous un nombre de minutes plus petit.
 - La scène reçoit l’arrêt, la ligne, les minutes, **Suivi en direct** (oui/non)
   et **Suivi ou prévu** (en toutes lettres).
 

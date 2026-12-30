@@ -68,6 +68,10 @@ are grey: "~12 min" means "scheduled in 12 minutes".
   another vehicle may come first. If they leave nothing to show, the stop counts
   as not read, never as "no departure". A part added to a stop after this
   version was made is not known: its departures are missing without this mark.
+- **Two platforms 2 m apart or less**, when both change number in the data at the
+  same time, may each show departures of the other, without a mark, until an
+  update of the integration brings the new stop list (seen at one pair of
+  platforms in 6 days).
 
 When a server is overloaded (HTTP 429, 5xx), no longer publishes the feed
 (HTTP 404, 410) or does not answer, the integration leaves it alone for a
@@ -140,7 +144,10 @@ Cancelled trips and trips that skip your stop are left out.
   live only counts by its tracked time.
 - A run starts the scene once for a given number of minutes, even when its delay
   changes, or when it is first scheduled, then tracked (a restart of the
-  integration, or a change of its configuration, forgets it).
+  integration, or a change of its configuration, forgets it). If Gladys refuses
+  the event, it is sent once more, at the next read, if it still holds: not for a
+  vehicle that has left, got later again, or is already under a lower number of
+  minutes.
 - The scene gets the stop, the route, the minutes, **Tracked live** (yes/no) and
   **Tracked or scheduled** (in words).
 

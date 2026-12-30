@@ -684,22 +684,16 @@
     "to": "    run.seenAt ??= now;\n"
   },
   {
-    "name": "an event refused by Gladys is lost",
-    "file": "src/scenes/triggers.js",
-    "from": "      undo();\n",
-    "to": ""
-  },
-  {
     "name": "an outage compares across the hole",
     "file": "src/scenes/triggers.js",
-    "from": "  for (const run of followedRuns.get(key)?.values() ?? []) run.above.clear();\n",
+    "from": "    run.above.clear();\n",
     "to": ""
   },
   {
     "name": "an outage forgets what was sent",
     "file": "src/scenes/triggers.js",
-    "from": "?.values() ?? []) run.above.clear();",
-    "to": "?.values() ?? []) followedRuns.delete(key);"
+    "from": "    run.above.clear();\n    run.refused.clear();\n",
+    "to": "    followedRuns.delete(key);\n"
   },
   {
     "name": "the scene is told that a scheduled time is tracked",
@@ -814,5 +808,113 @@
     "file": "src/status.js",
     "from": "const but = trackingLost()",
     "to": "const but = false"
+  },
+  {
+    "name": "an event refused by Gladys is lost",
+    "file": "src/scenes/triggers.js",
+    "from": "      if (wasNotTaken(err)) refused?.();\n",
+    "to": ""
+  },
+  {
+    "name": "a lost answer sent again",
+    "file": "src/scenes/triggers.js",
+    "from": "if (wasNotTaken(err)) refused?.();",
+    "to": "refused?.();"
+  },
+  {
+    "name": "a refusal of Gladys not told from a lost answer",
+    "file": "src/scenes/triggers.js",
+    "from": "  if (err instanceof GladysApiError) return true;\n",
+    "to": ""
+  },
+  {
+    "name": "a connection refused taken for a lost answer",
+    "file": "src/scenes/triggers.js",
+    "from": "  'ECONNREFUSED',\n",
+    "to": ""
+  },
+  {
+    "name": "a name not found taken for a lost answer",
+    "file": "src/scenes/triggers.js",
+    "from": "  'ENOTFOUND',\n",
+    "to": ""
+  },
+  {
+    "name": "a name server not answering taken for a lost answer",
+    "file": "src/scenes/triggers.js",
+    "from": "  'EAI_AGAIN',\n",
+    "to": ""
+  },
+  {
+    "name": "a connection timeout taken for a lost answer",
+    "file": "src/scenes/triggers.js",
+    "from": "  'UND_ERR_CONNECT_TIMEOUT',\n",
+    "to": ""
+  },
+  {
+    "name": "a host unreachable taken for a lost answer",
+    "file": "src/scenes/triggers.js",
+    "from": " || cause?.syscall === 'connect'",
+    "to": ""
+  },
+  {
+    "name": "any network error taken for a connection never made",
+    "file": "src/scenes/triggers.js",
+    "from": "cause?.syscall === 'connect'",
+    "to": "cause?.syscall"
+  },
+  {
+    "name": "the errors of several addresses not read",
+    "file": "src/scenes/triggers.js",
+    "from": ", ...(err?.cause?.errors ?? [])",
+    "to": ""
+  },
+  {
+    "name": "an event refused twice tried a third time",
+    "file": "src/scenes/triggers.js",
+    "from": "crossings.push({ departure, threshold: lowest, tracking });",
+    "to": "crossings.push({\n          departure,\n          threshold: lowest,\n          tracking,\n          refused: () => run.refused.add(`${tracking}:${lowest}`),\n        });"
+  },
+  {
+    "name": "a refused event tried again at every read",
+    "file": "src/scenes/triggers.js",
+    "from": "run.refused = new Set();",
+    "to": "run.refused = new Set(run.refused);"
+  },
+  {
+    "name": "a refused mark sent again although a lower one is true",
+    "file": "src/scenes/triggers.js",
+    "from": "DEPARTURE_THRESHOLDS.find((threshold) => departure.minutes <= threshold);",
+    "to": "DEPARTURE_THRESHOLDS.findLast(\n      (threshold) => departure.minutes <= threshold && run.above.has(threshold),\n    );"
+  },
+  {
+    "name": "a refused mark sent again although it is not true any more",
+    "file": "src/scenes/triggers.js",
+    "from": "DEPARTURE_THRESHOLDS.find((threshold) => departure.minutes <= threshold);",
+    "to": "DEPARTURE_THRESHOLDS.find((threshold) => departure.minutes <= threshold + 1);"
+  },
+  {
+    "name": "a refused event sent again for a bus that has left",
+    "file": "src/scenes/triggers.js",
+    "from": "    if (departure.gone) continue;\n",
+    "to": ""
+  },
+  {
+    "name": "a refused event sent again across an outage",
+    "file": "src/scenes/triggers.js",
+    "from": "    run.refused.clear();\n",
+    "to": ""
+  },
+  {
+    "name": "a bus past its time is not marked as gone",
+    "file": "src/api/realtime.js",
+    "from": "      gone: passage.time < nowSeconds,\n",
+    "to": ""
+  },
+  {
+    "name": "a refused event sent again for each line of the same run",
+    "file": "src/scenes/triggers.js",
+    "from": "refused.get(run)?.delete(",
+    "to": "refused.get(run)?.has("
   }
 ]

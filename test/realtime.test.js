@@ -161,6 +161,20 @@ test('a late vehicle whose time has passed is still to come; one that left is go
   assert.equal(board([{ trip: 'T', minutes: 0 }], [], { now: NOW + 31 }).length, 0);
 });
 
+test('a vehicle listed a few seconds after its time is marked as gone', async () => {
+  for (const [late, gone] of [
+    [0, false],
+    [1, true],
+  ]) {
+    clearRealtimeCache();
+    clearTransitousCache();
+    sources(nationalFeed(NOW_MS, []), [{ trip: 'A', minutes: 0 }]);
+    const at = { now: NOW_MS + late * 1000, mono: 0 };
+    const [first] = await fetchDepartures(config, dam, at);
+    assert.deepEqual([first.minutes, first.gone], [0, gone]);
+  }
+});
+
 test('a loop: each passage of one trip takes its own times', () => {
   const rows = [
     { trip: 'T', minutes: 5 },
