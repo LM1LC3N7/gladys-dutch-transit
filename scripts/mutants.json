@@ -98,8 +98,8 @@
   {
     "name": "route filter ignored",
     "file": "src/api/realtime.js",
-    "from": "if (stop.routes.length > 0 && !stop.routes.includes(",
-    "to": "if (false && !stop.routes.includes("
+    "from": "stop.routes.length === 0 || stop.routes.includes(normalizeRoute(route))",
+    "to": "true"
   },
   {
     "name": "tick tolerance a tenth of any interval (alerts at 270 s)",
@@ -374,13 +374,13 @@
   {
     "name": "the other side of the street",
     "file": "src/api/transitous.js",
-    "from": "entry?.place && isQuay(entry.place, stop)",
+    "from": "entry?.place && isQuay(entry.place, stop, around)",
     "to": "entry?.place"
   },
   {
     "name": "any error is an unknown stop",
     "file": "src/api/transitous.js",
-    "from": "if (err.status !== 404 || key === PLACE) {",
+    "from": "if (err.status !== 404 || place) {",
     "to": "if (false) {"
   },
   {
@@ -392,8 +392,8 @@
   {
     "name": "no lookup by place",
     "file": "src/api/transitous.js",
-    "from": "if (gone.length > 0) {",
-    "to": "if (false) {"
+    "from": "    if (!parts.get(id).gone) continue;\n",
+    "to": "    continue;\n"
   },
   {
     "name": "a used up timetable reads as no departure",
@@ -404,7 +404,7 @@
   {
     "name": "a nearly used up timetable is not renewed",
     "file": "src/api/transitous.js",
-    "from": "return part.until < nowSeconds + RUNNING_OUT_SECONDS;",
+    "from": "return !part.gone && part.until < nowSeconds + RUNNING_OUT_SECONDS;",
     "to": "return false;"
   },
   {
@@ -452,8 +452,8 @@
   {
     "name": "a part missing is not said",
     "file": "src/api/transitous.js",
-    "from": "incomplete: good.length < all.length",
-    "to": "incomplete: false"
+    "from": "incomplete: missing || good.length < all.length",
+    "to": "incomplete: missing"
   },
   {
     "name": "an answer full of other quays is no departure",
@@ -542,19 +542,19 @@
   {
     "name": "departures passed are not counted",
     "file": "src/api/realtime.js",
-    "from": "  trackPassed(feed, schedule, nowSeconds);\n",
+    "from": "  trackPassed(feed, schedule, stop, nowSeconds);\n",
     "to": ""
   },
   {
     "name": "departures to come are counted",
     "file": "src/api/realtime.js",
-    "from": "scheduled <= nowSeconds - PASSED_AFTER_SECONDS &&",
+    "from": "entry.scheduled <= nowSeconds - PASSED_AFTER_SECONDS &&",
     "to": ""
   },
   {
     "name": "cancelled departures are counted",
     "file": "src/api/realtime.js",
-    "from": "          !cancelled &&\n",
+    "from": "          !entry.cancelled &&\n",
     "to": ""
   },
   {
@@ -590,20 +590,14 @@
   {
     "name": "the tracking lost is not said",
     "file": "src/status.js",
-    "from": "if (trackingLost()) {",
-    "to": "if (false) {"
+    "from": "  if (trackingLost()) {",
+    "to": "  if (false) {"
   },
   {
     "name": "the status does not follow the tracking",
     "file": "src/app.js",
     "from": "  setTrackingListener(refreshStatus);\n",
     "to": ""
-  },
-  {
-    "name": "a delay that shrinks announces the bus again",
-    "file": "src/scenes/triggers.js",
-    "from": "Math.min(minutes, before.get(passage) ?? Infinity)",
-    "to": "minutes"
   },
   {
     "name": "the summary hides a missing part",
@@ -626,7 +620,199 @@
   {
     "name": "the old timetable of a stop_id gone stays",
     "file": "src/api/transitous.js",
-    "from": "if (!place.error && place.departures.length > 0) {",
-    "to": "if (false) {"
+    "from": "if (part.error || !isFound(part)) continue;",
+    "to": "continue;"
+  },
+  {
+    "name": "a scheduled departure starts the scenes that wait for a live one",
+    "file": "src/scenes/triggers.js",
+    "from": ": [TRACKING.ALL];",
+    "to": ": [TRACKING.LIVE, TRACKING.ALL];"
+  },
+  {
+    "name": "a tracked departure does not answer the scenes that count both",
+    "file": "src/scenes/triggers.js",
+    "from": "? [TRACKING.LIVE, TRACKING.ALL]",
+    "to": "? [TRACKING.LIVE]"
+  },
+  {
+    "name": "the scheduled time of a run once tracked counts",
+    "file": "src/scenes/triggers.js",
+    "from": "    if (run.tracked && !departure.realtime) continue;\n",
+    "to": ""
+  },
+  {
+    "name": "a run is not known as tracked",
+    "file": "src/scenes/triggers.js",
+    "from": "    run.tracked ||= departure.realtime;\n",
+    "to": ""
+  },
+  {
+    "name": "a mark fires again when the estimate swings",
+    "file": "src/scenes/triggers.js",
+    "from": "        if (run.fired.has(mark)) continue;\n",
+    "to": ""
+  },
+  {
+    "name": "scheduled then tracked fires twice",
+    "file": "src/scenes/triggers.js",
+    "from": "const mark = `${tracking}:${threshold}`;",
+    "to": "const mark = `${tracking}:${threshold}:${departure.realtime}`;"
+  },
+  {
+    "name": "one mark for both kinds of scenes",
+    "file": "src/scenes/triggers.js",
+    "from": "const mark = `${tracking}:${threshold}`;",
+    "to": "const mark = `${threshold}`;"
+  },
+  {
+    "name": "a run that appears near fires",
+    "file": "src/scenes/triggers.js",
+    "from": "      if (!run.above.has(threshold)) continue;\n",
+    "to": ""
+  },
+  {
+    "name": "the runs are never forgotten",
+    "file": "src/scenes/triggers.js",
+    "from": "now - run.seenAt > FORGET_RUN_MS",
+    "to": "false"
+  },
+  {
+    "name": "a run is forgotten while it is listed",
+    "file": "src/scenes/triggers.js",
+    "from": "    run.seenAt = now;\n",
+    "to": "    run.seenAt ??= now;\n"
+  },
+  {
+    "name": "an event refused by Gladys is lost",
+    "file": "src/scenes/triggers.js",
+    "from": "      undo();\n",
+    "to": ""
+  },
+  {
+    "name": "an outage compares across the hole",
+    "file": "src/scenes/triggers.js",
+    "from": "  for (const run of followedRuns.get(key)?.values() ?? []) run.above.clear();\n",
+    "to": ""
+  },
+  {
+    "name": "an outage forgets what was sent",
+    "file": "src/scenes/triggers.js",
+    "from": "?.values() ?? []) run.above.clear();",
+    "to": "?.values() ?? []) followedRuns.delete(key);"
+  },
+  {
+    "name": "the scene is told that a scheduled time is tracked",
+    "file": "src/scenes/triggers.js",
+    "from": "return { realtime: departure.realtime,",
+    "to": "return { realtime: true,"
+  },
+  {
+    "name": "the words of the scene do not tell tracked from scheduled",
+    "file": "src/scenes/triggers.js",
+    "from": "departure.realtime ? TIMING_LABELS.live : TIMING_LABELS.scheduled",
+    "to": "TIMING_LABELS.live"
+  },
+  {
+    "name": "the action does not say how the time is known",
+    "file": "src/scenes/actions.js",
+    "from": "      ...timingOf(next, config.language),\n",
+    "to": ""
+  },
+  {
+    "name": "the action does not say it of the following one",
+    "file": "src/scenes/actions.js",
+    "from": "following?.realtime ?? null",
+    "to": "null"
+  },
+  {
+    "name": "the scenes are given the default language",
+    "file": "src/devices/index.js",
+    "from": "    reading,\n    config.language,\n",
+    "to": "    reading,\n    'en',\n"
+  },
+  {
+    "name": "a lost stop_id is looked up where its quay is",
+    "file": "src/api/transitous.js",
+    "from": "    const place = placeOfStopId(stop, id);\n",
+    "to": "    const place = { lat: stop.lat, lon: stop.lon };\n"
+  },
+  {
+    "name": "a new stop_id is only accepted where the quay is",
+    "file": "src/api/transitous.js",
+    "from": "distanceMeters(place, around) <=",
+    "to": "distanceMeters(place, stop) <="
+  },
+  {
+    "name": "a new stop_id beside one that exists is not accepted",
+    "file": "src/api/transitous.js",
+    "from": "const around = place ?? placeOfStopId(stop, key);",
+    "to": "const around = place ?? stop;"
+  },
+  {
+    "name": "a lost stop_id not found again is not said",
+    "file": "src/api/transitous.js",
+    "from": "incomplete: missing || good.length < all.length",
+    "to": "incomplete: good.length < all.length"
+  },
+  {
+    "name": "an empty place counts as found",
+    "file": "src/api/transitous.js",
+    "from": "Boolean(place?.departures) && place.empty === 0",
+    "to": "Boolean(place?.departures)"
+  },
+  {
+    "name": "a lost stop_id is asked every five minutes at the end of its answer",
+    "file": "src/api/transitous.js",
+    "from": "return !part.gone && part.until",
+    "to": "return part.until"
+  },
+  {
+    "name": "the place of a stop_id that is back stays",
+    "file": "src/api/transitous.js",
+    "from": "    if (!lost.has(key) && !stop.ids.includes(key)) parts.delete(key);\n",
+    "to": ""
+  },
+  {
+    "name": "one lookup per lost stop_id, whatever the position",
+    "file": "src/api/transitous.js",
+    "from": "const placeKey = ({ lat, lon }) => `${lat},${lon}`;",
+    "to": "let places = 0;\nconst placeKey = ({ lat, lon }) => `${lat},${lon},${(places += 1)}`;"
+  },
+  {
+    "name": "every stop_id stands at the position of its quay",
+    "file": "src/api/stops.js",
+    "from": "stop.apart[id] ?? [stop.lat, stop.lon]",
+    "to": "[stop.lat, stop.lon]"
+  },
+  {
+    "name": "the stop table forgets the positions apart",
+    "file": "scripts/update-stops.mjs",
+    "from": "    if (lat !== row[2] || lon !== row[3]) (row[5] ??= {})[id] = [lat, lon];\n",
+    "to": ""
+  },
+  {
+    "name": "the stop table repeats the position of the quay",
+    "file": "scripts/update-stops.mjs",
+    "from": "if (lat !== row[2] || lon !== row[3]) (row",
+    "to": "(row"
+  },
+  {
+    "name": "the routes left out by the filter are counted",
+    "file": "src/api/realtime.js",
+    "from": "          isWatched(stop, entry) &&\n",
+    "to": ""
+  },
+  {
+    "name": "the tracking lost hides the stops to add",
+    "file": "src/status.js",
+    "from": "  if (waiting.length > 0) {",
+    "to": "  if (waiting.length > 0 && !trackingLost()) {"
+  },
+  {
+    "name": "the tracking lost is not said beside the stops to add",
+    "file": "src/status.js",
+    "from": "const but = trackingLost()",
+    "to": "const but = false"
   }
 ]

@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   fold,
+  distanceMeters,
   normalizeRoute,
+  placeOfStopId,
   searchStops,
   stopByCode,
   stopIdOwner,
@@ -50,6 +52,27 @@ test('the table covers the country, one row a quay, with its terms', () => {
   assert.equal(new Set(table.stops.map((stop) => stop[0])).size, table.stops.length);
   assert.equal(table.terms, NETWORK.gtfs.termsUrl);
   assert.match(stopTableDate(), /^20\d\d-\d\d-\d\d$/);
+});
+
+test('a stop_id standing elsewhere than its quay keeps its own position', () => {
+  const text = read('gtfs/stops.json');
+  assert.ok(text.length < 4_000_000, `${text.length} characters`);
+  const apart = JSON.parse(text).stops.filter((stop) => stop[5]);
+  // Hundreds of quays: most of them have all their stop_ids at one place.
+  assert.ok(apart.length > 500 && apart.length < 10_000, `${apart.length} quays`);
+  for (const [code, , lat, lon, ids, places] of apart) {
+    for (const [id, position] of Object.entries(places)) {
+      assert.ok(ids.includes(id), `${code}: ${id}`);
+      assert.notDeepEqual(position, [lat, lon], `${code}: ${id}`);
+      assert.ok(distanceMeters({ lat, lon }, placeOfStopId(stopByCode(code), id)) < 5000, code);
+    }
+  }
+  const [code, , lat, lon, ids, places] = apart[0];
+  const [[far, position]] = Object.entries(places);
+  const stop = stopByCode(code);
+  assert.deepEqual(placeOfStopId(stop, far), { lat: position[0], lon: position[1] });
+  const near = ids.find((id) => !places[id]);
+  assert.deepEqual(placeOfStopId(stop, near), { lat, lon });
 });
 
 test('the stops near a point come closest first, within the radius', () => {
@@ -99,10 +122,11 @@ test('the rows of a quay become one stop, sorted; the file is one stop a line', 
     { code: '30000002', id: '9', name: 'B', lat: 52, lon: 5 },
     { code: '30000001', id: '7', name: 'A', lat: 52.1, lon: 5.1 },
     { code: '30000002', id: '10', name: 'B again', lat: 53, lon: 6 },
+    { code: '30000002', id: '11', name: 'B', lat: 52, lon: 5 },
   ]);
   assert.deepEqual(stops, [
     ['30000001', 'A', 52.1, 5.1, ['7']],
-    ['30000002', 'B', 52, 5, ['10', '9']],
+    ['30000002', 'B', 52, 5, ['10', '11', '9'], { 10: [53, 6] }],
   ]);
   const text = stopsJson('2026-12-24', stops);
   assert.deepEqual(JSON.parse(text), {

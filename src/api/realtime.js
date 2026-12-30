@@ -441,6 +441,10 @@ function applyRun(run, { scheduled, cancelled }, stopIds) {
  *   a part of the timetable of the stop could not be read
  */
 
+/** Whether a departure passes the route filter of a watched stop. */
+const isWatched = (stop, { route }) =>
+  stop.routes.length === 0 || stop.routes.includes(normalizeRoute(route));
+
 /**
  * The upcoming departures of one watched stop, soonest first, route filter
  * applied: its timetable, corrected by the feed.
@@ -459,7 +463,7 @@ export function boardOf(feed, schedule, stop, nowSeconds) {
   const ids = stopByCode(stop.id)?.ids ?? [];
   const departures = [];
   for (const entry of schedule) {
-    if (stop.routes.length > 0 && !stop.routes.includes(normalizeRoute(entry.route))) continue;
+    if (!isWatched(stop, entry)) continue;
     const run = runOf(feed.trips.get(entry.tripId), entry);
     // The stop_id of the timetable too: the ids may be numbered anew.
     const passage = applyRun(run, entry, [...ids, entry.stopId]);
@@ -512,15 +516,17 @@ function checkAge(timestamp, nowSeconds) {
  * have called at the stop is in it, unless its line is not tracked. None of
  * them known, stop after stop: the timetable and the feed do not agree any
  * more on the trip ids, and the status line says so (src/devices/tracking.js).
+ * The routes left out by the filter of the stop are not the user's: not counted.
  */
-function trackPassed(feed, schedule, nowSeconds) {
+function trackPassed(feed, schedule, stop, nowSeconds) {
   recordTracking(
     schedule
       .filter(
-        ({ scheduled, cancelled }) =>
-          !cancelled &&
-          scheduled <= nowSeconds - PASSED_AFTER_SECONDS &&
-          scheduled >= nowSeconds - PASSED_BEFORE_SECONDS,
+        (entry) =>
+          isWatched(stop, entry) &&
+          !entry.cancelled &&
+          entry.scheduled <= nowSeconds - PASSED_AFTER_SECONDS &&
+          entry.scheduled >= nowSeconds - PASSED_BEFORE_SECONDS,
       )
       .map((entry) => ({
         passage: passageKey(entry),
@@ -550,7 +556,7 @@ export async function fetchBoard(
   const feed = await getTripUpdates(config, { mono });
   const nowSeconds = Math.floor(now / 1000);
   checkAge(feed.timestamp, nowSeconds);
-  trackPassed(feed, schedule, nowSeconds);
+  trackPassed(feed, schedule, stop, nowSeconds);
   const departures = boardOf(feed, schedule, stop, nowSeconds);
   if (departures.length === 0 && (incomplete || until < nowSeconds + COVERED_SECONDS)) {
     throw new TransitousError(`Stop ${stopPlatformId(stop)}: no departure known, not all read`, {

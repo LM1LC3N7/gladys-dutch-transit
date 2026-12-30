@@ -22,7 +22,9 @@
 // meters apart, each with its own departures: every one is asked, one request
 // at a time, and the answers are merged. An id already listed by the answer of
 // another one is not asked, and one that serves nothing is asked every three
-// hours only. While a part is missing, the timetable says so (`incomplete`).
+// hours only. One that no longer exists (404) was numbered anew: whatever stands
+// at its own position takes its place. While a part is missing, or a lost
+// stop_id is not found again, the timetable says so (`incomplete`).
 //
 // Transitous ids are the GTFS ids prefixed with the feed (NETWORK.transitousPrefix).
 // -----------------------------------------------------------------------------
@@ -30,7 +32,7 @@
 import { createLogger } from '@gladysassistant/integration-sdk';
 import { readBodyJson, request, SourcePausedError } from './http.js';
 import { NETWORK } from '../network.js';
-import { distanceMeters, stopByCode, stopIdOwner } from './stops.js';
+import { distanceMeters, placeOfStopId, stopByCode, stopIdOwner } from './stops.js';
 
 const logger = createLogger({ name: 'transitous' });
 
@@ -59,9 +61,9 @@ export const SCHEDULE_MAX_MS = 6 * 60 * 60_000;
 // of the stop, and the one across the street goes the other way. Not 0: the
 // rounding of the coordinates then loses the stop itself.
 const ID_RADIUS_METERS = 1;
-/** Two positions of one quay: the rounding of the coordinates. */
+/** Two positions of one stop_id: the rounding of the coordinates. */
 const SAME_PLACE_METERS = 2;
-/** A quay looked up by its place: every stop `SAME_PLACE_METERS` may accept. */
+/** A stop_id looked up by its place: every stop `SAME_PLACE_METERS` may accept. */
 const PLACE_RADIUS_METERS = 3;
 
 /** Error of the Transitous API, with the explanation the user can act on. */
@@ -165,17 +167,22 @@ export function tidyHeadsign(headsign, route) {
   return value || full;
 }
 
-/** Whether a place of the answer is the quay asked for. */
-function isQuay(place, stop) {
+/**
+ * Whether a place of the answer is the quay asked for.
+ * @param {object} place
+ * @param {import('./stops.js').Stop} stop
+ * @param {{ lat: number, lon: number }} around where the part asked for stands
+ */
+function isQuay(place, stop, around) {
   const id = gtfsId(place.stopId);
   if (stop.ids.includes(id)) return true;
   // The stop_ids are numbered anew at times: an id no quay of the table has,
-  // on the very place of this one, is this one.
+  // where one of this quay stands, is that one.
   return (
     !stopIdOwner(id) &&
     Number.isFinite(place.lat) &&
     Number.isFinite(place.lon) &&
-    distanceMeters(place, stop) <= SAME_PLACE_METERS
+    distanceMeters(place, around) <= SAME_PLACE_METERS
   );
 }
 
@@ -212,17 +219,24 @@ function readEntry(entry) {
  * @typedef {{ tripId: string, serviceDay: string | null, stopId: string, route: string,
  *   headsign: string, scheduled: number, cancelled: boolean }} ScheduledDeparture
  *
- * What one stop_id (or the place) of a quay last answered. `at` (last good
- * read) and `attempt` are on the monotonic clock; `until` is the POSIX time up
- * to which the answer is complete, Infinity when it holds everything there is.
+ * What one stop_id (or the place of a lost one) of a quay last answered. `at`
+ * (last good read) and `attempt` are on the monotonic clock; `until` is the
+ * POSIX time up to which the answer is complete, Infinity when it holds
+ * everything there is; `empty` counts the answers in a row without this quay.
  * @typedef {{ at: number, attempt: number, departures: ScheduledDeparture[] | null,
  *   until: number, empty: number, gone: boolean, error: Error | null }} Part
  *
  * @typedef {{ departures: ScheduledDeparture[], until: number, incomplete: boolean }} Schedule
  */
 
-/** The part of a quay looked up by its place, among those of its stop_ids. */
-const PLACE = 'place';
+/**
+ * The key of a part looked up by its place, among those of the stop_ids: the
+ * lost stop_ids of one position share it.
+ */
+const placeKey = ({ lat, lon }) => `${lat},${lon}`;
+
+/** Whether something of the quay stands where a lost stop_id did. */
+const isFound = (place) => Boolean(place?.departures) && place.empty === 0;
 
 /**
  * The timetables read, per stop code.
@@ -279,7 +293,8 @@ function isDue(part, nowSeconds, mono) {
   if (sinceAttempt < SCHEDULE_RETRY_MS) return false;
   if (part.error || !part.departures) return true;
   if (sinceAttempt >= (part.empty >= 2 ? SCHEDULE_IDLE_MS : SCHEDULE_REFRESH_MS)) return true;
-  return part.until < nowSeconds + RUNNING_OUT_SECONDS;
+  // A lost stop_id has no more to say, however soon its last answer ends.
+  return !part.gone && part.until < nowSeconds + RUNNING_OUT_SECONDS;
 }
 
 /** A good answer, kept in its part. */
@@ -292,37 +307,38 @@ function store(part, departures, until, nowSeconds, mono) {
 }
 
 /**
- * Ask one part of a quay. The other stop_ids its answer lists are read with
- * it: Transitous answers for every stop within the meter.
+ * Ask one part of a quay: a stop_id, or the `place` where a lost one stood. The
+ * other stop_ids the answer for a stop_id lists are read with it: Transitous
+ * answers for every stop within the meter.
  */
-async function readPart(stop, parts, key, nowSeconds, mono) {
+async function readPart(stop, parts, key, nowSeconds, mono, place = null) {
   const part = parts.get(key);
   part.attempt = mono;
   let entries;
   try {
-    entries =
-      key === PLACE
-        ? await getStopTimes(`center=${stop.lat},${stop.lon}`, PLACE_RADIUS_METERS)
-        : await getStopTimes(
-            `stopId=${encodeURIComponent(NETWORK.transitousPrefix + key)}`,
-            ID_RADIUS_METERS,
-          );
+    entries = place
+      ? await getStopTimes(`center=${place.lat},${place.lon}`, PLACE_RADIUS_METERS)
+      : await getStopTimes(
+          `stopId=${encodeURIComponent(NETWORK.transitousPrefix + key)}`,
+          ID_RADIUS_METERS,
+        );
     part.gone = false;
   } catch (err) {
-    if (err.status !== 404 || key === PLACE) {
+    if (err.status !== 404 || place) {
       part.error = err;
       logger.warn(`Timetable of stop ${stop.code} (${key}) not read: ${err.message}`);
       return;
     }
-    // 404: a stop_id of another day. What it last said stands until the place
-    // of the quay answers (`readDue`).
+    // 404: a stop_id of another day. What it last said stands until its place
+    // answers (`readDue`).
     part.gone = true;
     part.error = null;
     part.empty += 1;
     if (!part.departures?.length) store(part, [], Infinity, nowSeconds, mono);
     return;
   }
-  const own = entries.filter((entry) => entry?.place && isQuay(entry.place, stop));
+  const around = place ?? placeOfStopId(stop, key);
+  const own = entries.filter((entry) => entry?.place && isQuay(entry.place, stop, around));
   const full = entries.length >= SCHEDULE_COUNT;
   if (full && own.length === 0) {
     // Other quays took all the room: nothing is known of this one.
@@ -335,7 +351,7 @@ async function readPart(stop, parts, key, nowSeconds, mono) {
   const until = full ? Math.max(...entries.map(scheduledAt).filter(Number.isFinite)) : Infinity;
   store(part, own.map(readEntry).filter(Boolean), until, nowSeconds, mono);
   part.empty = own.length === 0 ? part.empty + 1 : 0;
-  if (key === PLACE) return;
+  if (place) return;
   for (const id of new Set(own.map((entry) => gtfsId(entry.place.stopId)))) {
     const other = parts.get(id);
     if (!other || other === part) continue;
@@ -352,20 +368,26 @@ async function readDue(stop, parts, nowSeconds, mono) {
   for (const id of stop.ids) {
     if (isDue(parts.get(id), nowSeconds, mono)) await readPart(stop, parts, id, nowSeconds, mono);
   }
-  // A stop_id numbered anew since the table was made: whatever stands on the
-  // place of the quay.
-  const gone = stop.ids.map((id) => parts.get(id)).filter((part) => part.gone);
-  if (gone.length > 0) {
-    if (!parts.has(PLACE)) parts.set(PLACE, newPart());
-    const place = parts.get(PLACE);
-    if (isDue(place, nowSeconds, mono)) {
-      await readPart(stop, parts, PLACE, nowSeconds, mono);
-      if (!place.error && place.departures.length > 0) {
-        for (const part of gone) store(part, [], Infinity, nowSeconds, mono);
-      }
-    }
-  } else {
-    parts.delete(PLACE);
+  // The stop_ids numbered anew since the table was made: whatever stands where
+  // each of them did. One request a position, 8 at most as for the stop_ids.
+  const lost = new Map();
+  for (const id of stop.ids) {
+    if (!parts.get(id).gone) continue;
+    const place = placeOfStopId(stop, id);
+    const key = placeKey(place);
+    if (!lost.has(key)) lost.set(key, { place, gone: [] });
+    lost.get(key).gone.push(parts.get(id));
+  }
+  for (const key of parts.keys()) {
+    if (!lost.has(key) && !stop.ids.includes(key)) parts.delete(key);
+  }
+  for (const [key, { place, gone }] of lost) {
+    if (!parts.has(key)) parts.set(key, newPart());
+    const part = parts.get(key);
+    if (!isDue(part, nowSeconds, mono)) continue;
+    await readPart(stop, parts, key, nowSeconds, mono, place);
+    if (part.error || !isFound(part)) continue;
+    for (const old of gone) store(old, [], Infinity, nowSeconds, mono);
   }
 }
 
@@ -395,10 +417,15 @@ function merge(stop, parts, nowSeconds, mono) {
       })
     );
   }
+  // Lost, and nothing of the quay where it stood: its departures, if it still
+  // has some under another number, are not in the list.
+  const missing = stop.ids.some(
+    (id) => parts.get(id).gone && !isFound(parts.get(placeKey(placeOfStopId(stop, id)))),
+  );
   return {
     departures: [...passages.values()].sort((a, b) => a.scheduled - b.scheduled),
     until: Math.min(...good.map((part) => part.until)),
-    incomplete: good.length < all.length,
+    incomplete: missing || good.length < all.length,
   };
 }
 
@@ -411,7 +438,7 @@ function merge(stop, parts, nowSeconds, mono) {
  * @param {{ mono?: number, now?: number }} [options] `mono` ages the cache
  *   (monotonic clock), `now` is the wall clock, in ms
  * @returns {Promise<Schedule>} `until`: the POSIX time up to which nothing is
- *   missing; `incomplete`: a stop_id of the quay could not be read
+ *   missing; `incomplete`: a stop_id of the quay could not be read, or is lost
  */
 export async function scheduleOf(code, { mono = performance.now(), now = Date.now() } = {}) {
   const stop = stopByCode(code);

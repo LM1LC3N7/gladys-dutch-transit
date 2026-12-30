@@ -30,9 +30,23 @@
   is asked, one request at a time, within 1 m (0 m loses the stop itself), and
   the answers are merged without duplicates. To stay light: an id listed by the
   answer of another is not asked, one that serves nothing twice in a row is
-  asked every 3 h. An id that is gone (404) adds one request by place. A part
+  asked every 3 h. A part
   that fails: "(list incomplete)", and an empty board is then an error. So is
   one whose timetable ends within 30 min (a filtered line, Transitous down).
+- **An id that is gone (404)** is looked up at its own position, not at the one
+  of its quay (they may be 40 m apart): the stop table keeps the positions that
+  differ from the first one (2,272 quays, 92 KB more, 2.9 MB in all). One
+  request a position, so 8 at most every 30 min, and every 3 h once two answers
+  in a row found nothing. Nothing of the quay there: "(list incomplete)",
+  until the table is generated anew. Checked 2026-12-30 with the table of 24
+  December: 3,495 quays had lost an id. All but 4 found it again at its place,
+  and these 4 say so. On 8 real quays, 5 had the very departures of the new
+  table; one says "incomplete" although complete (its id moved to a sibling
+  149 m away), one is unknown.
+- **Not seen by the lookup**: an id _added_ to a quay away from the others (18
+  quays in those 6 days), and two quays within 2 m of each other numbered anew
+  together (Almelo, Centrumplein C and D, the last of the 8: C then shows departures of D too). Only a
+  new table settles them. The docs say the first.
 - **A run is its trip id AND its service day**: a trip id comes back every day.
   Transitous writes the day in its own trip ids, the same as the `start_date` of
   the feed, after midnight too (checked 2026-12-30: 86 of 86; the start times
@@ -40,8 +54,19 @@
   enough, at any hour. Without a day on one side: the start time, else the first
   planned time, within 12 h. With nothing to date it, a cancellation is ignored:
   the departure stays, and Transitous marks the cancelled ones too.
-- **A scene event fires once** per passage and threshold: a delay that grows
-  then shrinks does not announce the bus again.
+- **Scenes wait for a vehicle tracked live** (rule of the lot, same option and
+  variables as gladys-gdansk-transit): `tracking` = `live` by default, `all`
+  adds the "~". A trigger field cannot be a checkbox: it is a required select,
+  and a crossing is sent once per value it answers to. Measured in the review of
+  2026-12-30: 208 crossings of 599 were on a "~", one of them more than 10 min
+  early; 17 departures of 73 were still "~" in their last 5 minutes, so the
+  default misses them (documented).
+- **A scene event fires once** per run, service day and threshold, for each
+  value of `tracking`: a delay that grows then shrinks, or a "~" that becomes
+  tracked, does not announce the bus again. A "~" under a mark takes nothing from
+  the tracked crossing that follows.
+- **Status line**: the stops still to add come first, the tracking lost after
+  them. Only the routes kept by the filter of a stop are counted for it.
 - **Ids that no longer match**: of the last 20 departures that should have
   passed (1 to 10 min ago, 10 at least), 10 % or fewer known to the feed shows
   in the status line. Measured 2026-12-30: 20 of 20 known. Lines never tracked
@@ -73,6 +98,9 @@
   (the night one six times over) decodes in about 60 ms at 136 MB resident,
   with the stop table loaded; the whole integration with 4 stops on the night
   feed took 157 MB.
+  Measured again 2026-12-30 in a container limited to 256 MB (Node 24, feed of
+  5.2 MB, 4 stops, 20 reads of the feed): 134 to 143 MB resident, as before the
+  positions were added to the stop table.
 - **Intl objects** (formatter, collators) are built once, at module level: one
   per call makes the native memory grow (forum topic 11809).
 - **A route filter sees the next 100 departures of the stop** only (documented).

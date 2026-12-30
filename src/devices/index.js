@@ -145,7 +145,13 @@ export async function pollDevice(gladys, device, config) {
   }
   recordReadSuccess(blueprint.key);
   recordReading(blueprint.key, reading);
-  await publishSceneEvents(gladys, blueprint, deviceName(gladys, blueprint, config), reading);
+  await publishSceneEvents(
+    gladys,
+    blueprint,
+    deviceName(gladys, blueprint, config),
+    reading,
+    config.language,
+  );
 }
 
 /**

@@ -17,16 +17,22 @@ import { NETWORK } from '../src/network.js';
 
 /**
  * Group the rows of a quay: one stop, all its stop_ids. The first row names
- * and places it.
+ * and places it; the stop_ids standing elsewhere keep their own position, in a
+ * last column that most stops do not have.
  * @param {{ code: string, id: string, name: string, lat: number, lon: number }[]} quays
- * @returns {[string, string, number, number, string[]][]} sorted by code
+ * @returns {[string, string, number, number, string[], Record<string, [number, number]>?][]}
+ *   sorted by code
  */
 export function buildStops(quays) {
   const byCode = new Map();
   for (const { code, id, name, lat, lon } of quays) {
     const row = byCode.get(code);
-    if (row) row[4].push(id);
-    else byCode.set(code, [code, name, lat, lon, [id]]);
+    if (!row) {
+      byCode.set(code, [code, name, lat, lon, [id]]);
+      continue;
+    }
+    row[4].push(id);
+    if (lat !== row[2] || lon !== row[3]) (row[5] ??= {})[id] = [lat, lon];
   }
   for (const row of byCode.values()) row[4].sort();
   return [...byCode.values()].sort((a, b) => (a[0] < b[0] ? -1 : 1));

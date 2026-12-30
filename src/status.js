@@ -43,9 +43,10 @@ const NOTHING_YET = {
   },
 };
 
+/** What follows "Connected, but", or the stops still to add. */
 const UNTRACKED = {
-  en: `Connected, but the real-time feed (${NETWORK.source}) names hardly any of the last departures of your stops: only scheduled times (~) are shown, without delays nor cancellations. Either these lines are not tracked, or the timetable and the feed no longer match: if it lasts, look for an update of the integration.`,
-  fr: `Connecté, mais le flux temps réel (${NETWORK.source}) ne nomme presque aucun des derniers passages de vos arrêts : seuls les horaires prévus (~) sont affichés, sans retards ni suppressions. Soit ces lignes ne sont pas suivies, soit les horaires et le flux ne correspondent plus : si cela dure, cherchez une mise à jour de l’intégration.`,
+  en: `the real-time feed (${NETWORK.source}) names hardly any of the last departures of your stops: only scheduled times (~) are shown, without delays nor cancellations. Either these lines are not tracked, or the timetable and the feed no longer match: if it lasts, look for an update of the integration.`,
+  fr: `le flux temps réel (${NETWORK.source}) ne nomme presque aucun des derniers passages de vos arrêts : seuls les horaires prévus (~) sont affichés, sans retards ni suppressions. Soit ces lignes ne sont pas suivies, soit les horaires et le flux ne correspondent plus : si cela dure, cherchez une mise à jour de l’intégration.`,
 };
 
 /**
@@ -88,17 +89,27 @@ export function describeStatus(gladys, config) {
     };
   }
 
-  if (trackingLost()) {
-    return { connected: true, message: UNTRACKED };
-  }
-
+  // What is left to do comes first, whatever else there is to say.
   if (waiting.length > 0) {
     const what = inventory(waiting.length);
+    const but = trackingLost()
+      ? { en: ` However, ${UNTRACKED.en}`, fr: ` Mais ${UNTRACKED.fr}` }
+      : { en: '', fr: '' };
     return {
       connected: true,
       message: {
-        en: `Ready: ${what.en} to add. Open the “Discover” tab of this integration and press “Add”.`,
-        fr: `Prêt : ${what.fr} à ajouter. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter ».`,
+        en: `Ready: ${what.en} to add. Open the “Discover” tab of this integration and press “Add”.${but.en}`,
+        fr: `Prêt : ${what.fr} à ajouter. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter ».${but.fr}`,
+      },
+    };
+  }
+
+  if (trackingLost()) {
+    return {
+      connected: true,
+      message: {
+        en: `Connected, but ${UNTRACKED.en}`,
+        fr: `Connecté, mais ${UNTRACKED.fr}`,
       },
     };
   }

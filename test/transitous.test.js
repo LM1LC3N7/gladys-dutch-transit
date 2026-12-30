@@ -20,7 +20,8 @@ import {
   tidyHeadsign,
   TransitousError,
 } from '../src/api/transitous.js';
-import { stopByCode } from '../src/api/stops.js';
+import { readFileSync } from 'node:fs';
+import { distanceMeters, placeOfStopId, stopByCode } from '../src/api/stops.js';
 import { DAM, TIMETABLE_PATH, timetable } from './helpers/fixtures.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
 
@@ -235,6 +236,8 @@ test('a stop_id numbered anew: the others, then the place of the quay', async ()
     [['here', '9999999']],
   );
   assert.match(calls.at(-1).url, new RegExp(`center=${stop.lat},${stop.lon}&n=.*&radius=3&`));
+  // Two lost at one position: one lookup.
+  assert.equal(calls.length, 3);
   // Nobody there: unknown, never "no departure", even beside a stop_id that
   // still exists and serves nothing.
   clearTransitousCache();
@@ -255,6 +258,113 @@ test('a stop_id numbered anew: the others, then the place of the quay', async ()
     'center=': { status: 400, body: '' },
   });
   assert.equal((await readSchedule(TWO, AT)).incomplete, true);
+});
+
+// --- A quay whose two stop_ids stand meters apart, whatever the day of the table
+const APART = JSON.parse(readFileSync(new URL('../gtfs/stops.json', import.meta.url), 'utf8'))
+  .stops.map(([code]) => stopByCode(code))
+  .find(
+    (stop) =>
+      stop.ids.length === 2 &&
+      Object.values(stop.apart).some(([lat, lon]) => distanceMeters(stop, { lat, lon }) > 5),
+  );
+const FAR = Object.keys(APART.apart)[0];
+const NEAR = APART.ids.find((id) => id !== FAR);
+const centerOf = (id) => {
+  const { lat, lon } = placeOfStopId(APART, id);
+  return `center=${lat},${lon}&`;
+};
+const GONE = { status: 404, body: '' };
+const nearRow = { trip: 'a', minutes: 3, stopId: NEAR };
+const newRow = { trip: 'new', minutes: 5, stopId: '9999999', ...placeOfStopId(APART, FAR) };
+
+test('a stop_id numbered anew is looked up where it stood, not where its quay is', async () => {
+  let calls = stubFetch({
+    [asks(NEAR)]: timetable(NOW, [nearRow]),
+    [asks(FAR)]: GONE,
+    [centerOf(FAR)]: timetable(NOW, [newRow]),
+    [centerOf(NEAR)]: timetable(NOW, []),
+  });
+  let read = await readSchedule(APART.code, AT);
+  assert.deepEqual(
+    [read.departures.map(({ tripId }) => tripId), read.incomplete],
+    [['a', 'new'], false],
+  );
+  assert.equal(calls.length, 3);
+
+  // Both of them: each at its own position.
+  clearTransitousCache();
+  calls = stubFetch({
+    'stopId=': GONE,
+    [centerOf(FAR)]: timetable(NOW, [newRow]),
+    [centerOf(NEAR)]: timetable(NOW, [
+      { ...nearRow, stopId: '9999998', ...placeOfStopId(APART, NEAR) },
+    ]),
+  });
+  read = await readSchedule(APART.code, AT);
+  assert.deepEqual(
+    [read.departures.map(({ tripId }) => tripId), read.incomplete],
+    [['a', 'new'], false],
+  );
+  assert.equal(calls.length, 4);
+
+  // Beside one that still exists, in its own answer.
+  clearTransitousCache();
+  stubFetch({
+    [asks(NEAR)]: timetable(NOW, []),
+    [asks(FAR)]: timetable(NOW, [{ ...newRow, trip: 'x', stopId: FAR }, newRow]),
+  });
+  read = await readSchedule(APART.code, AT);
+  assert.deepEqual(
+    read.departures.map(({ tripId }) => tripId),
+    ['x', 'new'],
+  );
+});
+
+test('a lost stop_id that is not found again: the list is incomplete, until it is', async () => {
+  let far = GONE;
+  let place = timetable(NOW, []);
+  const calls = stubFetch({
+    [asks(NEAR)]: timetable(NOW, every(30, 60, { stopId: NEAR })),
+    [asks(FAR)]: () => far,
+    [centerOf(FAR)]: () => place,
+  });
+  const incomplete = async (ms) => (await readSchedule(APART.code, at(ms))).incomplete;
+  const half = SCHEDULE_REFRESH_MS;
+  assert.equal(await incomplete(0), true);
+  assert.equal(await incomplete(half), true);
+  assert.equal(calls.length, 6);
+  // Neither the lost one nor its place is asked every half hour for all that.
+  for (let i = 2; i * half < half + SCHEDULE_IDLE_MS; i += 1)
+    assert.equal(await incomplete(i * half), true);
+  assert.equal(calls.filter(({ url }) => !url.includes(asks(NEAR))).length, 4);
+  place = timetable(NOW, [{ ...newRow, minutes: 900 }]);
+  assert.equal(await incomplete(half + SCHEDULE_IDLE_MS), false);
+  // The stop_id is back: its place is not asked any more.
+  far = timetable(NOW, [{ trip: 'back', minutes: 900, stopId: FAR }]);
+  const later = half + 2 * SCHEDULE_IDLE_MS;
+  assert.equal(await incomplete(later), false);
+  const places = () => calls.filter(({ url }) => url.includes('center=')).length;
+  const before = places();
+  const { departures } = await readSchedule(APART.code, at(later + half));
+  assert.equal(places(), before);
+  const trips = departures.map(({ tripId }) => tripId);
+  assert.deepEqual([trips.includes('back'), trips.includes('new')], [true, false]);
+});
+
+test('a lost stop_id is not asked every five minutes when its last answer ends', async () => {
+  // Full, and 40 minutes long; then lost, with nothing in its place.
+  let far = timetable(NOW, every(0.4, SCHEDULE_COUNT, { stopId: FAR }));
+  const calls = stubFetch({
+    [asks(NEAR)]: timetable(NOW, every(30, 60, { stopId: NEAR })),
+    [asks(FAR)]: () => far,
+    'center=': timetable(NOW, []),
+  });
+  await scheduleOf(APART.code, AT);
+  far = GONE;
+  for (let ms = SCHEDULE_REFRESH_MS; ms < 2 * SCHEDULE_REFRESH_MS; ms += SCHEDULE_RETRY_MS)
+    await scheduleOf(APART.code, at(ms));
+  assert.equal(calls.filter(({ url }) => url.includes(asks(FAR))).length, 2);
 });
 
 test('a stop_id gone later: its last timetable stands until the place answers', async () => {

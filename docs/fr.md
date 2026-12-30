@@ -58,15 +58,20 @@ Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
 - **Le « ~ »** : un passage que le flux ne nomme pas. Le véhicule est à l’heure,
   n’est pas encore parti de son terminus, ou n’est pas suivi : rien ne permet
   de distinguer les trois.
+- **Un « ~ » peut cacher un retard** : une fois suivi, un tel véhicule peut se
+  révéler en retard de 10 minutes, ou davantage. Ne comptez pas sur un « ~ »
+  sans marge, et voyez **Scènes** plus bas.
 - **Les courses ajoutées ne sont pas affichées** : une course que seul le flux
   temps réel connaît (ajoutée dans la journée, ou absente des horaires) n’a ni
   ligne ni direction à afficher. Un véhicule que l’intégration n’a pas annoncé
   peut donc passer.
 - **« (liste incomplète) »** : un arrêt peut être découpé en plusieurs parties
-  dans les données. Quand l’une d’elles ne peut pas être lue, les passages des
-  autres sont affichés avec cette mention, et un autre véhicule peut passer
-  avant. S’il ne reste alors rien à afficher, l’arrêt compte comme non lu,
-  jamais comme « aucun passage ».
+  dans les données. Quand l’une d’elles ne peut pas être lue, ou n’est plus
+  trouvée sous le numéro que cette version connaît, les passages des autres sont
+  affichés avec cette mention, et un autre véhicule peut passer avant. S’il ne
+  reste alors rien à afficher, l’arrêt compte comme non lu, jamais comme « aucun
+  passage ». Une partie ajoutée à un arrêt après la création de cette version
+  n’est pas connue : ses passages manquent sans cette mention.
 
 Quand un serveur est surchargé (HTTP 429, 5xx), ne publie plus le flux (HTTP
 404, 410) ou ne répond pas, l’intégration le laisse tranquille une minute, puis
@@ -122,32 +127,53 @@ passage.
 - **Ligne du prochain passage**… : la ligne (« 4 », « 24 »).
 - **Prochains passages** : un résumé, ex. `24 3 min · 24 11 min · 4 ~14 min`.
 
+Sur l’appareil, seul le résumé porte le **~** : les minutes seules ne disent pas
+si l’heure est suivie ou seulement prévue.
+
 Les courses supprimées et celles qui ne desservent pas votre arrêt sont
 écartées.
 
 ## Scènes
 
-- Déclencheur **Passage imminent** : un passage descend sous 1, 2, 3, 5, 10 ou
-  15 minutes. Exemple : « quand le 24 est à 5 minutes, allumer l’entrée ».
-  Chaque passage ne déclenche un seuil donné qu’une fois, même si son retard
-  change ensuite.
-- Action **Lire les prochains passages** : ex. un message chaque matin « Votre
-  24 passe dans {{minutes}} minutes ».
+**Déclencheur – Passage imminent** : un passage descend sous 1, 2, 3, 5, 10 ou
+15 minutes. Exemple : « quand le 24 est à 5 minutes, allumer l’entrée ».
+
+- **Passages pris en compte** : « Suivis en direct seulement », le réglage de
+  départ, ne lance la scène que pour un véhicule suivi. Certains véhicules ne
+  sont jamais suivis, ou seulement une fois partis : près d’un terminus, ou sur
+  une ligne non suivie, la scène peut ne pas partir. Le 30 décembre 2026, 17
+  passages sur 73 portaient encore un **~** pendant leurs 5 dernières minutes.
+- « Aussi les passages prévus, non suivis » compte aussi les heures marquées
+  **~** : la scène peut alors partir pour un bus qui passera 10 minutes plus
+  tard, ou davantage. Une course déjà vue en direct ne compte plus que par son
+  heure suivie.
+- Une course ne lance qu’une fois la scène pour un même nombre de minutes, même
+  si son retard change, ou si elle est d’abord prévue puis suivie (un redémarrage
+  de l’intégration, ou un changement de sa configuration, l’oublie).
+- La scène reçoit l’arrêt, la ligne, les minutes, **Suivi en direct** (oui/non)
+  et **Suivi ou prévu** (en toutes lettres).
+
+**Action – Lire les prochains passages** : ex. un message chaque matin « Votre
+24 passe dans {{minutes}} minutes ({{timing}}) ». Elle donne aussi le premier
+passage quand il est seulement prévu : **Suivi en direct** et **Suivi ou prévu**
+le disent, **Suivant suivi en direct** le dit pour le suivant.
 
 ## Dépannage
 
-| Message ou symptôme                                                        | Que faire                                                                                                                                                                                                                                                  |
-| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| « indiquez l’adresse de votre maison »                                     | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez de nouveau la configuration de l’intégration.                                                                                                                                     |
-| « Gladys n’a pas partagé la position de votre maison »                     | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des codes d’arrêt.                                                                                                                                                                  |
-| Rien dans l’onglet Découverte                                              | Lisez le message de la page de configuration. Aucun arrêt à moins de 600 m de la maison ? Utilisez **Chercher un arrêt**.                                                                                                                                  |
-| « L’arrêt … n’est pas dans la liste nationale des arrêts »                 | Vérifiez le numéro avec **Chercher un arrêt**. Un tout nouvel arrêt arrive avec la version suivante de l’intégration.                                                                                                                                      |
-| « gtfs.ovapi.nl a mal répondu ces derniers temps : prochain essai dans … » | Rien à faire : l’intégration réessaie seule à ce moment-là. Se voit pendant une minute environ quand l’intégration vient d’être redémarrée.                                                                                                                |
-| « Les horaires (Transitous) ne répondent pas pour l’instant »              | Rien à faire : l’intégration réessaie seule.                                                                                                                                                                                                               |
-| Un arrêt reste à 999                                                       | Aucun passage à venir (la nuit), un filtre de lignes qui ne correspond à aucune ligne de l’arrêt, ou une ligne rare absente des 100 prochains passages de l’arrêt.                                                                                         |
-| Tous les passages portent un « ~ »                                         | Rien n’est en retard, les véhicules ne sont pas encore suivis, ou les horaires et le flux temps réel ne correspondent plus (ligne suivante).                                                                                                               |
-| « ne nomme presque aucun des derniers passages de vos arrêts »             | Les derniers passages n’étaient pas dans le flux temps réel : les retards et les suppressions sont inconnus. Ces lignes ne sont peut-être pas suivies du tout. Si cela dure à un arrêt qui avait du temps réel, cherchez une mise à jour de l’intégration. |
-| « ne disent pas les prochains passages de cet arrêt pour l’instant »       | Les horaires n’ont été lus qu’en partie, ou s’arrêtent trop tôt pour être sûr : les passages sont inconnus. L’intégration réessaie seule.                                                                                                                  |
+| Message ou symptôme                                                        | Que faire                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| « indiquez l’adresse de votre maison »                                     | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez de nouveau la configuration de l’intégration.                                                                                                                                                                                                 |
+| « Gladys n’a pas partagé la position de votre maison »                     | Réinstallez l’intégration en acceptant l’accès à la position, ou tapez des codes d’arrêt.                                                                                                                                                                                                                              |
+| Rien dans l’onglet Découverte                                              | Lisez le message de la page de configuration. Aucun arrêt à moins de 600 m de la maison ? Utilisez **Chercher un arrêt**.                                                                                                                                                                                              |
+| « L’arrêt … n’est pas dans la liste nationale des arrêts »                 | Vérifiez le numéro avec **Chercher un arrêt**. Un tout nouvel arrêt arrive avec la version suivante de l’intégration.                                                                                                                                                                                                  |
+| « gtfs.ovapi.nl a mal répondu ces derniers temps : prochain essai dans … » | Rien à faire : l’intégration réessaie seule à ce moment-là. Se voit pendant une minute environ quand l’intégration vient d’être redémarrée.                                                                                                                                                                            |
+| « Les horaires (Transitous) ne répondent pas pour l’instant »              | Rien à faire : l’intégration réessaie seule.                                                                                                                                                                                                                                                                           |
+| Un arrêt reste à 999                                                       | Aucun passage à venir (la nuit), un filtre de lignes qui ne correspond à aucune ligne de l’arrêt, ou une ligne rare absente des 100 prochains passages de l’arrêt.                                                                                                                                                     |
+| Tous les passages portent un « ~ »                                         | Rien n’est en retard, les véhicules ne sont pas encore suivis, ou les horaires et le flux temps réel ne correspondent plus (ligne suivante).                                                                                                                                                                           |
+| « ne nomme presque aucun des derniers passages de vos arrêts »             | Les derniers passages n’étaient pas dans le flux temps réel : les retards et les suppressions sont inconnus. Ces lignes ne sont peut-être pas suivies du tout. Si cela dure à un arrêt qui avait du temps réel, cherchez une mise à jour de l’intégration.                                                             |
+| « ne disent pas les prochains passages de cet arrêt pour l’instant »       | Les horaires n’ont été lus qu’en partie, ou s’arrêtent trop tôt pour être sûr : les passages sont inconnus. L’intégration réessaie seule. Si cela dure, l’arrêt n’a sans doute aucun service prévu, et son numéro dans les données a changé : cherchez une mise à jour de l’intégration, ou choisissez un autre arrêt. |
+| « (liste incomplète) » qui dure                                            | Une partie de l’arrêt a changé de numéro dans les données et n’a pas été retrouvée : des passages peuvent manquer. Cherchez une mise à jour de l’intégration.                                                                                                                                                          |
+| La scène « Passage imminent » ne part pas                                  | Le véhicule n’était pas suivi en direct (**~**) : voyez **Passages pris en compte**.                                                                                                                                                                                                                                   |
 
 ## Vie privée, données et licences
 

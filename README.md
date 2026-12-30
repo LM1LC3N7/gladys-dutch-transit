@@ -26,13 +26,13 @@ User documentation: [français](docs/fr.md) · [English](docs/en.md).
 
 ## What you get in Gladys
 
-| Kind                 | Content                                                                    |
-| -------------------- | -------------------------------------------------------------------------- |
-| Devices              | one per stop (minutes to wait, route, summary of the next departures)      |
-| Dashboard widget     | departures board                                                           |
-| Scene trigger        | departure approaching (1, 2, 3, 5, 10 or 15 min, any route or a given one) |
-| Scene action         | read the next departures of a stop                                         |
-| Configuration button | find a stop by name                                                        |
+| Kind                 | Content                                                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------- |
+| Devices              | one per stop (minutes to wait, route, summary of the next departures)                               |
+| Dashboard widget     | departures board                                                                                    |
+| Scene trigger        | departure approaching (1, 2, 3, 5, 10 or 15 min, tracked live by default, any route or a given one) |
+| Scene action         | read the next departures of a stop                                                                  |
+| Configuration button | find a stop by name                                                                                 |
 
 Requires Gladys **5.3.0** or later.
 
@@ -54,8 +54,12 @@ Requires Gladys **5.3.0** or later.
   next 100 departures of each watched stop come from Transitous, every half
   hour, and the feed is applied to them: delays, cancelled trips, skipped
   stops. A departure the feed does not name is shown with a "~". A trip only
-  the feed knows is not shown. Every `stop_id` of a quay is asked (8 at most),
-  and a list missing one of them says "incomplete".
+  the feed knows is not shown. Every `stop_id` of a quay is asked (8 at most).
+  One that no longer exists is looked up where it stood; if nothing is there, or
+  if one cannot be read, the list says "incomplete".
+- **A "~" can hide a delay**: so the scene trigger only counts the vehicles
+  tracked live, unless the scene asks for the scheduled ones too, and the scenes
+  are told which one it is.
 - **Failures are never "no departure"**: an error, an empty answer, a web page
   or a feed dated more than 10 minutes ago is an error with a message. A feed
   that names hardly any of the last departures shows in the status line.

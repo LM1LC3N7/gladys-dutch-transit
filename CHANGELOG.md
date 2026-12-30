@@ -19,9 +19,13 @@ the notes of the version's GitHub Release.
 - The stops closest to the house offered in the Discover tab, and a stop
   search by name.
 - A departures board for the dashboard, a "Departure approaching" scene
-  trigger and a "Read the next departures" scene action.
+  trigger and a "Read the next departures" scene action. The trigger counts the
+  vehicles tracked live; an option of the trigger adds the scheduled departures
+  ("~"), which can hide a delay. Both tell the scene whether the time is tracked
+  or scheduled. A run starts a scene once per number of minutes.
 - A failed, empty or stale real-time feed is reported as such, never as "no
-  departure". A stop whose timetable was read in part says "list incomplete".
+  departure". A stop whose timetable was read in part says "list incomplete",
+  and so does one with a part that changed number and was not found again.
 - The status line says so when the real-time feed names hardly any of the last
   departures of the stops.
 

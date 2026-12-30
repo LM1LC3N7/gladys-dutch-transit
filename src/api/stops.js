@@ -7,10 +7,12 @@
 // It answers, without any request:
 //   - which stops are near this house            (stopsNear);
 //   - which stops match "Amsterdam, Dam"         (searchStops);
-//   - which stop_ids are behind a quay number    (stopByCode).
+//   - which stop_ids are behind a quay number    (stopByCode);
+//   - where each of these stop_ids stands        (placeOfStopId).
 //
 // The stop_ids may be numbered anew after a release: src/api/transitous.js
-// then finds the quay by its place.
+// then looks for the lost one where it stood. The stop_ids of one quay may be
+// 40 m apart: a row ends with the positions of those that are not at its own.
 // -----------------------------------------------------------------------------
 
 import { readFileSync } from 'node:fs';
@@ -20,7 +22,14 @@ const byName = new Intl.Collator('nl');
 
 const DATA_DIR = new URL('../../gtfs/', import.meta.url);
 
-/** @typedef {{ code: string, name: string, lat: number, lon: number, ids: string[] }} Stop */
+/**
+ * @typedef {{ code: string, name: string, lat: number, lon: number, ids: string[],
+ *   apart: Record<string, [number, number]> }} Stop `apart`: the stop_ids that
+ *   do not stand at `lat`, `lon`
+ */
+
+/** Shared by the stops whose stop_ids all stand at one place: most of them. */
+const NONE_APART = Object.freeze({});
 
 /** @type {{ stops: Stop[], byCode: Map<string, Stop>, owners: Map<string, string>,
  *   generated: string } | null} */
@@ -30,7 +39,14 @@ let table = null;
 function loadStops() {
   if (!table) {
     const raw = JSON.parse(readFileSync(new URL('stops.json', DATA_DIR), 'utf8'));
-    const stops = raw.stops.map(([code, name, lat, lon, ids]) => ({ code, name, lat, lon, ids }));
+    const stops = raw.stops.map(([code, name, lat, lon, ids, apart = NONE_APART]) => ({
+      code,
+      name,
+      lat,
+      lon,
+      ids,
+      apart,
+    }));
     const owners = new Map();
     for (const stop of stops) for (const id of stop.ids) owners.set(id, stop.code);
     table = {
@@ -49,6 +65,17 @@ function loadStops() {
  */
 export function stopIdOwner(id) {
   return loadStops().owners.get(String(id)) ?? null;
+}
+
+/**
+ * Where a stop_id of a quay stands.
+ * @param {Stop} stop
+ * @param {string} id
+ * @returns {{ lat: number, lon: number }}
+ */
+export function placeOfStopId(stop, id) {
+  const [lat, lon] = stop.apart[id] ?? [stop.lat, stop.lon];
+  return { lat, lon };
 }
 
 /** The date the shipped stop table was generated, for the logs and the docs. */

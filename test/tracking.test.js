@@ -57,7 +57,7 @@ test('hardly any of the last departures in the feed: lost, until they come back'
 });
 
 /** The stop read at `minute`, a tram a minute since NOW. */
-async function boardAt(minute, { trips, cancelled = false }) {
+async function boardAt(minute, { trips, cancelled = false, watched = stop }) {
   const rows = Array.from({ length: 60 }, (_, i) => ({ trip: `t${i}`, minutes: i, cancelled }));
   const runs = rows.map(({ trip, minutes }) => ({
     trip: trips(trip),
@@ -68,7 +68,7 @@ async function boardAt(minute, { trips, cancelled = false }) {
     [FEED_PATH]: nationalFeed(NOW, runs, NOW / 1000 + minute * 60),
   });
   const at = { now: NOW + minute * 60_000, mono: minute * 60_000 };
-  return (await fetchBoard(config, stop, at)).departures;
+  return (await fetchBoard(config, watched, at)).departures;
 }
 
 test('trip ids that no longer agree show in the status line; others do not', async () => {
@@ -79,8 +79,18 @@ test('trip ids that no longer agree show in the status line; others do not', asy
   assert.ok((await boardAt(9, renamed)).every((departure) => !departure.realtime));
   assert.equal(trackingLost(), false);
   await boardAt(11, renamed);
-  assert.match(says().fr, /ne nomme presque aucun des derniers passages/);
-  assert.match(says().en, /names hardly any of the last departures/);
+  // The stop is not added yet: what is left to do comes first.
+  assert.match(says().fr, /^Prêt : 1 arrêt à ajouter\..* Mais le flux .* ne nomme presque aucun/);
+  assert.match(says().en, /^Ready: 1 stop to add\..* However, the real-time feed .* hardly any/);
+  gladys.devices = [{ external_id: `transit-stop:${DAM}` }];
+  assert.match(
+    says().fr,
+    /^Connecté, mais le flux .* ne nomme presque aucun des derniers passages/,
+  );
+  assert.match(
+    says().en,
+    /^Connected, but the real-time feed .* hardly any of the last departures/,
+  );
   assert.equal(describeStatus(gladys, config).connected, true);
 
   resetAll();
@@ -91,4 +101,14 @@ test('trip ids that no longer agree show in the status line; others do not', asy
   resetAll();
   for (const minute of [9, 11]) await boardAt(minute, { ...renamed, cancelled: true });
   assert.equal(trackingLost(), false);
+});
+
+test('the routes left out by the filter of a stop are not counted', async () => {
+  const renamed = { trips: (trip) => `new-${trip}` };
+  // Every departure of the timetable is a 24.
+  const watching = (route) => normalizeConfig({ stops: `${DAM}@${route}` }).watched.stops[0];
+  for (const minute of [9, 11]) await boardAt(minute, { ...renamed, watched: watching('4') });
+  assert.equal(trackingLost(), false);
+  await boardAt(11, { ...renamed, watched: watching('24') });
+  assert.equal(trackingLost(), true);
 });

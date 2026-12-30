@@ -167,7 +167,7 @@ test('an outage drops the scene memory: no event across the hole', async () => {
     stubFetch({
       ...working(),
       [TIMETABLE_PATH]: timetable(now, [{ trip: 'A', minutes }]),
-      [FEED_PATH]: nationalFeed(now),
+      [FEED_PATH]: nationalFeed(now, [{ trip: 'A', updates: [{ minutes }] }]),
     });
   };
   at(12.5);

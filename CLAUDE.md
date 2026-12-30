@@ -52,7 +52,7 @@ src/network.js                the network: feed, stop codes, credits
 src/config.js                 defaults, type coercion, watch-list mini-syntax
 src/configLoader.js           getConfig() on `connected`, tried again until it answers
 src/api/http.js               fetch with timeout, User-Agent, pause per source (/data), bounded bodies
-src/api/stops.js              the stop table (gtfs/): quay number → stop_ids, search, nearby
+src/api/stops.js              the stop table (gtfs/): quay number → stop_ids and their positions, search, nearby
 src/api/gtfsRealtime.js       minimal GTFS-Realtime decoder over body chunks (wanted trips only)
 src/api/transitous.js         the timetable of a stop, its routes and directions
 src/api/realtime.js           the national feed, applied to the timetables: departures, errors
@@ -113,6 +113,8 @@ cards.
   (`{ en, fr }`); text features follow the `language` setting.
 - **An error is never "no departure"**: neither is an empty body, a web page, a
   stale feed, a feed without any trip, nor a timetable read in part.
+- **A "~" starts no scene by default**: it can hide a delay. The trigger waits
+  for a vehicle tracked live, unless the scene asks for the scheduled ones too.
 - **External ids, feature keys, manifest keys are forever**: Gladys keys the
   devices, the scenes and the dashboards on them. Created devices are rebuilt
   from their params (`stop_code`, `routes`): never rename those.
