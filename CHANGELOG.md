@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-31
+
 ### Added
 
 - First version: the next bus, tram, metro and ferry departures of every stop
@@ -32,4 +34,5 @@ the notes of the version's GitHub Release.
 - The status line says so when the real-time feed names hardly any of the last
   departures of the stops.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-dutch-transit/commits/main
+[Unreleased]: https://github.com/LM1LC3N7/gladys-dutch-transit/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-dutch-transit/releases/tag/v0.1.1
