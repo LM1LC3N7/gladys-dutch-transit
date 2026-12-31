@@ -135,3 +135,7 @@
 - Run `npm run update-stops` before each release.
 - Ask the Transitous team for an explicit OK before the integration gets many
   users.
+
+## Next patch
+
+Next patch: with tracking=all, keep the remaining thresholds of a trip that loses its live tracking near the stop unless its last tracked delay was large (src/scenes/triggers.js:149); not seen on OVapi (0 of 3,277 tracked calls over 4 minutes)
