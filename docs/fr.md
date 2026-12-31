@@ -81,14 +81,14 @@ Quand un serveur est surchargé (HTTP 429, 5xx), ne publie plus le flux (HTTP
 404, 410) ou ne répond pas, l’intégration le laisse tranquille une minute, puis
 2, 4… jusqu’à 6 heures, ou plus longtemps s’il le demande (`Retry-After`,
 plafonné à 6 heures). Cette pause survit à un redémarrage de l’intégration. Une
-lecture en échec ne change rien sur les appareils. Après 3 lectures en échec
-d’affilée (ou 5 minutes), ils affichent 999, une ligne vide et « Pas de données
-pour l’instant » dans le résumé, et l’état de l’intégration dit pourquoi,
-jusqu’à la prochaine bonne lecture. Un flux daté de plus de 10 minutes est
-traité de la même façon. Quand seuls les horaires ne peuvent pas être lus, les
-derniers servent encore tant qu’ils couvrent la suite, 6 heures au plus. Ils
-contiennent 100 passages : à un arrêt très fréquenté, cela fait environ 4
-heures.
+lecture en échec ne change rien sur les appareils. Après environ 3 minutes
+d’échecs (au moins 3 lectures en échec d’affilée), ils affichent 999, une ligne
+vide et « Pas de données pour l’instant » dans le résumé, et l’état de
+l’intégration dit pourquoi, jusqu’à la prochaine bonne lecture. Un flux daté de
+plus de 10 minutes est traité de la même façon. Quand seuls les horaires ne
+peuvent pas être lus, les derniers servent encore tant qu’ils couvrent la suite,
+6 heures au plus. Ils contiennent 100 passages : à un arrêt très fréquenté, cela
+fait environ 4 heures.
 
 ## Surveiller d’autres arrêts (travail, école…)
 

@@ -73,17 +73,17 @@ are grey: "~12 min" means "scheduled in 12 minutes".
   update of the integration brings the new stop list (seen at one pair of
   platforms in 6 days).
 
-When a server is overloaded (HTTP 429, 5xx), no longer publishes the feed
-(HTTP 404, 410) or does not answer, the integration leaves it alone for a
-minute, then 2, 4… up to 6 hours, or longer if the server asks for it
-(`Retry-After`, capped at 6 hours). This pause survives a restart of the
-integration. One failed read changes nothing on the devices. After 3 failed
-reads in a row (or 5 minutes), they show 999, an empty route and "No data
-right now" in the summary, and the status line of the integration says why,
-until the next good read. A feed dated more than 10 minutes ago is treated the
-same way. When only the timetable cannot be read, the last one is used as long
-as it covers what comes next, 6 hours at most. It holds 100 departures: at a
-very busy stop, that is about 4 hours.
+When a server is overloaded (HTTP 429, 5xx), no longer publishes the feed (HTTP
+404, 410) or does not answer, the integration leaves it alone for a minute, then
+2, 4… up to 6 hours, or longer if the server asks for it (`Retry-After`, capped
+at 6 hours). This pause survives a restart of the integration. One failed read
+changes nothing on the devices. After about 3 minutes of failures (3 failed
+reads in a row at least), they show 999, an empty route and "No data right now"
+in the summary, and the status line of the integration says why, until the next
+good read. A feed dated more than 10 minutes ago is treated the same way. When
+only the timetable cannot be read, the last one is used as long as it covers
+what comes next, 6 hours at most. It holds 100 departures: at a very busy stop,
+that is about 4 hours.
 
 ## Watching other stops (work, school…)
 

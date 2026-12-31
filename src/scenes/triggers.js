@@ -71,10 +71,11 @@ export function timingOf(departure, language) {
 
 /**
  * @typedef {{ above: Set<number>, tracked: boolean, fired: Set<string>, refused: Set<string>,
- *   seenAt: number }} FollowedRun
+ *   seenAt: number, missed?: boolean }} FollowedRun
  *   `above`: the marks the run was seen above; `tracked`: the feed named it once;
  *   `fired`: the events already sent; `refused`: those of the last read that
- *   Gladys did not take; `seenAt` on the monotonic clock
+ *   Gladys did not take; `seenAt` on the monotonic clock; `missed`: whether the last
+ *   read failed
  */
 /** @type {Map<string, Map<string, FollowedRun>>} per blueprint key, then passage. */
 const followedRuns = new Map();
@@ -84,7 +85,7 @@ export const FORGET_RUN_MS = 3 * 60 * 60_000;
 
 /**
  * Forget where the runs of one device stood: the next reading starts afresh (a
- * device in outage, src/devices/outage.js). What was already sent is
+ * stop in a long outage, src/devices/outage.js). What was already sent is
  * remembered: the same bus is not announced twice.
  * @param {string} key the blueprint key
  */
@@ -93,6 +94,15 @@ export function forgetSceneReading(key) {
     run.above.clear();
     run.refused.clear();
   }
+}
+
+/**
+ * A read of one device failed: a bus it would have shown then gone is not announced
+ * at the next good read, when it is on the board for a few seconds more.
+ * @param {string} key the blueprint key
+ */
+export function missSceneReading(key) {
+  for (const run of followedRuns.get(key)?.values() ?? []) run.missed = true;
 }
 
 /** Forget every departure followed (configuration change, tests). */
@@ -147,6 +157,10 @@ export function departureCrossings(runs, departures, now = performance.now()) {
     run.seenAt = now;
     run.tracked ||= departure.realtime;
     if (run.tracked && !departure.realtime) continue;
+    // It left while the reads were failing: too late for any mark.
+    const { missed } = run;
+    run.missed = false;
+    if (missed && departure.gone) continue;
     const answersTo = departure.realtime ? [TRACKING.LIVE, TRACKING.ALL] : [TRACKING.ALL];
     for (const threshold of DEPARTURE_THRESHOLDS) {
       if (departure.minutes > threshold) {

@@ -65,7 +65,7 @@ src/devices/stateCache.js     drops the states that did not move since the last 
 src/devices/publish.js        publishes only to the features the created device has
 src/devices/readings.js       last reading per device, shared with the widgets
 src/devices/refreshLoop.js    the container's own ticker over the created devices
-src/devices/outage.js         reads failing in a row: unknown states once, status line
+src/devices/outage.js         3 failed reads and 3 min: unknown states, status line
 src/devices/tracking.js       departures the feed does not know: ids no longer matching, status line
 src/scenes/triggers.js        scene events, computed between two polls of a device
 src/scenes/actions.js         scene actions: a fresh read handed to the scene
