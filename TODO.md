@@ -144,3 +144,5 @@
 ## Next patch
 
 Next patch: with tracking=all, keep the remaining thresholds of a trip that loses its live tracking near the stop unless its last tracked delay was large (src/scenes/triggers.js:149); not seen on OVapi (0 of 3,277 tracked calls over 4 minutes)
+
+Next patch: say in the docs (EN, FR) that after an outage a threshold may start late, and advise {{minutes}} in the message
