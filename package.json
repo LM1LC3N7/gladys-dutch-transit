@@ -1,6 +1,6 @@
 {
   "name": "gladys-dutch-transit",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Gladys Assistant external integration for public transport in the Netherlands: next bus, tram, metro and ferry departures in real time, from the open national GTFS-Realtime data. Unofficial.",
   "type": "module",
